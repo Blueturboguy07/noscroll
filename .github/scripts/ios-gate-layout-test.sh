@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# Blind-test bug: right after the sign-in in the in-app browser, the first onboarding screen had no
-# safe area (its title was under the Dynamic Island). This runs the built Simulator app (a test build
-# with PUBLIK_TEST_HOOKS) against a fake publik on this runner (fake-publik.py):
+# Sign-in smoke test, and a blind-test bug check. This runs the built Simulator app (a test build with
+# PUBLIK_TEST_HOOKS) against a fake publik on this runner (fake-publik.py):
 #   1. the gate presses "Sign in with publik" by itself (PUBLIK_TEST_PRESS=sign_in);
-#   2. the in-app browser opens the fake claim page, and the gate sees the sign-in and passes;
+#   2. the app shows the fake publik's embedded sign-in page (/embed/claim/<code>) in its OWN web view
+#      (no browser, no Safari sheet). The page links the device and moves to /embed/done; the app closes
+#      its web view there, reads GET /wallet ("claimed") and passes the gate;
 #   3. the first onboarding screen prints its layout and the app exits (PUBLIK_LAYOUT_PROBE=1):
 #      "noscroll-layout: onboarding view-safe-top=<pt> window-safe-top=<pt> title-y=<pt>".
-# Pass: view-safe-top > 0, window-safe-top > 0, and title-y >= window-safe-top.
+# Pass: the fake publik saw the embedded page, the link and /embed/done, all from the app's own web view
+# (no "Safari/" user agent) and never the site's /claim page; and view-safe-top > 0, window-safe-top > 0,
+# title-y >= window-safe-top (blind-test bug: after the sign-in sheet, the first onboarding screen had no
+# safe area, its title under the Dynamic Island).
 set -euo pipefail
 APP="$1"
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -84,7 +88,7 @@ fi
 stop_server
 echo "${LINE:-no layout line from the app} ($(( $(date +%s) - START )) s)"
 echo "--- fake publik (requests) ---"
-grep -a -E 'claim page|signed in anyway|"(GET|POST) ' "$LOG" | sed -E 's/pk_[A-Za-z0-9]+/pk_.../g' | tail -n 20 || true
+grep -a -E 'embedded|embed/done|OLD claim|"(GET|POST) ' "$LOG" | sed -E 's/pk_[A-Za-z0-9]+/pk_.../g' | tail -n 30 || true
 xcrun simctl shutdown "$UDID" || true
 
 num() { printf '%s' "$LINE" | sed -n "s/.*$1=\(-\{0,1\}[0-9][0-9]*\).*/\1/p"; }
@@ -92,7 +96,15 @@ VIEW=$(num view-safe-top); WINDOW=$(num window-safe-top); TITLE=$(num title-y)
 if [ -z "$VIEW" ] || [ -z "$WINDOW" ] || [ -z "$TITLE" ]; then
   echo "::error::The app printed no layout line."; cat -v "$OUT" | tail -n 40; exit 1
 fi
-grep -q 'claim page' "$LOG" || echo "Note: the in-app browser did not load the claim page; the sheet was still open at sign-in."
+# The sign-in ran inside the app: the embedded page, the link and /embed/done, from the app's own web view.
+fail=""
+grep -q "embedded sign-in page opened by the app's own web view" "$LOG" || fail="$fail; the app did not show the embedded sign-in page in its own web view"
+grep -q "the embedded page linked this device (the app's own web view)" "$LOG" || fail="$fail; the embedded page did not link the device"
+grep -q "the sign-in reached /embed/done in the app's own web view" "$LOG" || fail="$fail; the sign-in did not reach /embed/done in the app's web view"
+grep -q "Safari user agent" "$LOG" && fail="$fail; a browser (Safari user agent) asked for a publik page"
+grep -q "OLD claim page" "$LOG" && fail="$fail; the app opened the site's /claim page"
+if [ -n "$fail" ]; then echo "::error::Sign in with publik did not run inside the app${fail}."; cat "$LOG" | sed -E 's/pk_[A-Za-z0-9]+/pk_.../g' | tail -n 40; exit 1; fi
+echo "OK: Sign in with publik ran inside the app: the embedded page, the link and /embed/done, all in the app's own web view; no browser."
 if [ "$VIEW" -gt 0 ] && [ "$WINDOW" -gt 0 ] && [ "$TITLE" -ge "$WINDOW" ]; then
   echo "OK: after the sign-in, the first onboarding screen has its safe area (top $VIEW pt; title at $TITLE pt, window safe area $WINDOW pt)."
   exit 0

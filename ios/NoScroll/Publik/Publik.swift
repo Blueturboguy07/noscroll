@@ -6,8 +6,10 @@
 //             and at launch `await Publik.resume()` starts usage counting only for a device that is signed in.
 // ensureSignedIn(ui):
 //   1. loads or provisions this device's publik key (POST /api/v1/installs);
-//   2. shows Sign in with publik until GET /api/v1/wallet says "claimed" (required mode: no other way past it);
-//   3. when usesAI: asks once how the app pays for AI and stores the answer (setChoice changes it);
+//   2. shows Sign in with publik until GET /api/v1/wallet says "claimed" (required mode: no other way past it).
+//      The sign-in runs INSIDE the app: ui.signIn(embedURL) shows publik's /embed/claim/<code> page in the app's
+//      own web view (PublikSignInController). No browser and no browser sheet opens: the gate has no way to open one;
+//   3. when usesAI: uses the publik account for AI, with no pay screen (setChoice changes it);
 //   4. starts usage counting: app_opened now, active_session every 30 minutes (POST /api/v1/telemetry).
 // Settings: signOut() (POST /api/v1/installs/revoke), deleteLocalData() before deleteAccountURL, usageConsent.
 // iOS changes from the macOS page: os is "ios", the device name comes from UIDevice, the version comes
@@ -16,10 +18,13 @@
 import Foundation
 import UIKit
 
-/// show(): draw the screen and return the button pressed. When the task is cancelled (the gate saw the sign-in), close it and return nil.
+/// show(): draw the screen and return the button pressed. When the task is cancelled, close it and return nil.
+/// signIn(): show publik's sign-in page (`embedURL`, a page under /embed/claim/) in a web view inside the app. Return
+/// "done" when the view reaches a path that starts with /embed/done, and "closed" when the person closes it.
+/// There is no open(): the gate never opens a browser, a browser sheet or another app.
 protocol PublikGateUI: Sendable {
     func show(_ screen: Publik.Screen) async -> String?
-    func open(_ url: URL)
+    func signIn(_ embedURL: URL) async -> String
 }
 
 enum Publik {
@@ -81,9 +86,10 @@ enum Publik {
     /// The key file. `claimed` is the local "signed in" mark: set when GET /wallet says "claimed", cleared only by
     /// publik's own answer (a JSON 401, or a wallet that is not claimed). With it, the app opens when publik is not
     /// reachable (offline, 5xx, 408, 429, a captive-portal page). A fresh install has no mark and needs publik once.
-    struct Credential: Codable { var key: String; var base_url: String; var install_id: String; var claim_url: String?; var choice: String?; var claimed: Bool?; var handle: String?; var email: String? }
+    /// `embed_url`: publik's sign-in page for this device inside the app (absent in a key file of an older build).
+    struct Credential: Codable { var key: String; var base_url: String; var install_id: String; var claim_url: String?; var embed_url: String?; var choice: String?; var claimed: Bool?; var handle: String?; var email: String? }
     /// `email`: the account email, when GET /wallet gives one (account.email, or email); Settings shows it.
-    struct Wallet: Sendable { var claimed: Bool; var claimURL: String?; var handle: String?; var email: String? = nil; var planKind: String; var planLabel: String?; var balanceMicros: Int; var topUpURL: String }
+    struct Wallet: Sendable { var claimed: Bool; var claimURL: String?; var embedURL: String? = nil; var handle: String?; var email: String? = nil; var planKind: String; var planLabel: String?; var balanceMicros: Int; var topUpURL: String }
     struct Screen: Sendable { let id: String; let title: String; let body: String; let note: String?; let buttons: [(action: String, label: String)] }
     enum Provider { case own(baseURL: String, apiKey: String), publik(baseURL: String, apiKey: String), needsOwnKey }
     struct PublikError: LocalizedError { let message: String; var errorDescription: String? { message } }
@@ -167,7 +173,7 @@ enum Publik {
             let error = body["error"] as? [String: Any]
             if status == 200 || status == 201, let key = (body["key"] as? String) ?? (status == 200 ? prior?.key : nil) {
                 let c = Credential(key: key, base_url: body["base_url"] as? String ?? defaultBaseURL, install_id: body["install_id"] as? String ?? installID,
-                                   claim_url: body["claim_url"] as? String, choice: prior?.choice)
+                                   claim_url: body["claim_url"] as? String, embed_url: body["embed_url"] as? String, choice: prior?.choice)
                 try write(c) // the key reaches disk before anything else sees it
                 return c
             }
@@ -190,7 +196,7 @@ enum Publik {
         let plan = b["plan"] as? [String: Any]
         let account = b["account"] as? [String: Any]
         let email = ((account?["email"] as? String) ?? (b["email"] as? String)).map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.contains("@") ? $0 : nil }
-        return (status, Wallet(claimed: state == "claimed", claimURL: b["claim_url"] as? String, handle: account?["handle"] as? String, email: email,
+        return (status, Wallet(claimed: state == "claimed", claimURL: b["claim_url"] as? String, embedURL: b["embed_url"] as? String, handle: account?["handle"] as? String, email: email,
                                planKind: plan?["kind"] as? String ?? "none", planLabel: plan?["label"] as? String, balanceMicros: b["balance_micros"] as? Int ?? 0,
                                topUpURL: b["top_up_url"] as? String ?? "\(origin)/wallet"), nil, true)
     }
@@ -215,9 +221,8 @@ enum Publik {
     static func gateScreen(_ id: String, _ w: Wallet? = nil, note: String? = nil, message: String? = nil) -> Screen {
         if id == "unreachable" { return Screen(id: id, title: "Sign in with publik", body: message ?? "publik is not reachable. Check your connection.", note: note, buttons: [("retry", "Retry")]) }
         if id == "sign_in" {
-            // The contract words, for a phone: what to do and what happens. iOS: the publik page opens in the
-            // app and closes by itself after the sign-in.
-            return Screen(id: id, title: "Sign in with publik", body: "\(appName) uses your publik account. Tap Sign in with publik and sign in on the publik page. The page then closes, and \(appName) opens by itself.",
+            // The contract words, for a phone (publikhq.com/sdk/publik.rn.md): the sign-in runs inside the app.
+            return Screen(id: id, title: "Sign in with publik", body: "This app uses your publik account. Tap Sign in with publik and sign in here. No browser opens.",
                           note: note, buttons: [("sign_in", "Sign in with publik")])
         }
         let who = w?.handle.map { "You are signed in as @\($0)." } ?? "You are signed in to publik."
@@ -230,55 +235,17 @@ enum Publik {
                       buttons: [("connect", "Connect your plan"), ("own_key", "Use my own key")])
     }
 
-    /// Show a screen; with `until`, poll GET /wallet every 3 s for 10 minutes (PublikPoll, NoScrollCore). "done": the poll saw it;
-    /// "timeout": it did not. The checks are on a fixed 3 s grid and each runs on its own, so a slow request never moves the
-    /// next check, and the interval never grows. When the app becomes active again, or the in-app sign-in page closes
-    /// (pollNow()), it checks at once. iOS suspends the app in the background; the grid goes on when it comes back.
-    private static func ask(_ ui: PublikGateUI, _ screen: Screen, key: String = "", until: (@Sendable (Wallet) -> Bool)? = nil) async -> String {
-        await withTaskGroup(of: String?.self) { group in
-            group.addTask { await ui.show(screen) }
-            if let until {
-                group.addTask {
-                    let seen = await PublikPoll.run(interval: 3, duration: 600, wake: wakeSignals()) {
-                        guard let w = try? await walletAnswer(key, timeout: 8).wallet else { return false }
-                        return until(w)
-                    }
-                    if Task.isCancelled { return nil }
-                    return seen ? "done" : "timeout"
-                }
-            }
-            defer { group.cancelAll() }
-            for await result in group { if let result { return result } }
-            return "retry"
-        }
-    }
-
-    /// The in-app sign-in page closed (or another reason to look now): the sign-in poll checks GET /wallet at once.
-    static func pollNow() { NotificationCenter.default.post(name: pollNowNotification, object: nil) }
-    private static let pollNowNotification = Notification.Name("publik.pollNow")
-
-    /// One signal each time the app becomes active again or pollNow() is called, for the sign-in poll.
-    private static func wakeSignals() -> AsyncStream<Void> {
-        AsyncStream { continuation in
-            let center = NotificationCenter.default
-            let observers = WakeObservers([UIApplication.didBecomeActiveNotification, pollNowNotification].map { name in
-                center.addObserver(forName: name, object: nil, queue: nil) { _ in continuation.yield(()) }
-            })
-            continuation.onTermination = { _ in observers.remove() }
-        }
-    }
-    private final class WakeObservers: @unchecked Sendable {
-        private let tokens: [NSObjectProtocol]
-        init(_ tokens: [NSObjectProtocol]) { self.tokens = tokens }
-        func remove() { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
+    /// Show a screen and return the button pressed ("retry" when the screen closed without a press).
+    /// There is no poll: the sign-in runs in the app's own web view, and the gate reads GET /wallet again when it closes.
+    private static func ask(_ ui: PublikGateUI, _ screen: Screen) async -> String {
+        await ui.show(screen) ?? "retry"
     }
 
     /// The gate (see the top of the file). Returns once the person is signed in; `choice` is nil when usesAI is false.
     /// Returns nil only when its task is cancelled (optional mode: the person closed the sign-in sheet).
     static func ensureSignedIn(_ ui: PublikGateUI) async -> (key: String, wallet: Wallet, choice: String?)? {
         await selfTestIfAsked()
-        var signNote: String?, signPoll = true, planNote: String?, planPoll = false
-        let signedIn: @Sendable (Wallet) -> Bool = { $0.claimed }, hasPlan: @Sendable (Wallet) -> Bool = { $0.planKind != "none" || $0.balanceMicros > 0 }
+        var signNote: String?
         while true {
             if Task.isCancelled { return nil }
             let envKey = hook("PUBLIK_API_KEY")
@@ -302,31 +269,25 @@ enum Publik {
             }
             if !w.claimed {
                 if saved?.claimed == true { mark(claimed: false) } // publik says this device is not signed in
-                let a = await ask(ui, gateScreen("sign_in", w, note: signNote), key: c.key, until: signPoll ? signedIn : nil)
+                let a = await ask(ui, gateScreen("sign_in", w, note: signNote))
+                if Task.isCancelled { return nil }
                 if a == "sign_in" {
-                    // Only publik's bare in-app sign-in page (claim_url + in_app=1); never a page with site links,
-                    // prices or plans. The wallet poll (signedIn) closes the in-app browser after the sign-in.
-                    if let url = (w.claimURL ?? c.claim_url).flatMap(PublikLinks.inAppClaimURL) {
-                        ui.open(url); signNote = "Waiting for you to sign in on the publik page."; signPoll = true
+                    // Sign in with publik inside the app: only publik's /embed/claim/<code> page (embed_url, else
+                    // claim_url made /embed/claim/), in the app's own web view. For an ios install the page shows
+                    // no plan and no price. "done" (the page reached /embed/done) or "closed": read GET /wallet again.
+                    if let embed = PublikLinks.embedClaimURL(embedURL: w.embedURL ?? c.embed_url, claimURL: w.claimURL ?? c.claim_url, origin: origin) {
+                        signNote = nil
+                        _ = await ui.signIn(embed)
                     } else {
-                        signNote = "publik sent no sign-in page. Tap Sign in with publik to try again."
+                        signNote = "publik did not send a sign-in link for this phone. Tap Sign in with publik to try again."
                     }
                 }
-                if a == "timeout" { signNote = "No sign-in after 10 minutes. Tap Sign in with publik to try again."; signPoll = false }
                 continue
             }
             if envKey == nil { mark(claimed: true, handle: w.handle, email: w.email) }
             var choice = usesAI ? readCredential()?.choice : nil
-            if usesAI && choice == nil {
-                if hasPlan(w) { planNote = nil; planPoll = false } // the plan is there: Connect your plan
-                let a = await ask(ui, gateScreen("choose", w, note: planNote), key: c.key, until: planPoll ? hasPlan : nil)
-                planNote = nil; planPoll = false
-                if a == "get_plan", let url = URL(string: w.topUpURL) { ui.open(url); planNote = "Waiting for your plan. Finish on the publik page."; planPoll = true }
-                if a == "timeout" { planNote = "No plan after 10 minutes. Tap Get a plan to try again." }
-                guard a == "connect" || a == "own_key" else { continue } // "done": the plan is there; the next screen is Connect your plan
-                choice = a == "connect" ? "publik" : "own_key"
-                setChoice(choice)
-            }
+            // No pay screen on a phone (no plan and no price on any screen): publik is the choice.
+            if usesAI && choice == nil { choice = "publik"; setChoice(choice) }
             await startTelemetry()
             return (c.key, w, choice)
         }

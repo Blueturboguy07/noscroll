@@ -27,8 +27,8 @@ android {
         applicationId = "app.noscroll"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.1.6"
+        versionCode = 7
+        versionName = "0.1.7"
         buildConfigField("String", "PUBLIK_APP_TOKEN", "\"$publikAppToken\"")
         buildConfigField("String", "PUBLIK_GATE_MODE", "\"$publikGateMode\"")
     }

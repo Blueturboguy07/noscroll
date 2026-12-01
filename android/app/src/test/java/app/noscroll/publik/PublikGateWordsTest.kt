@@ -11,10 +11,8 @@ class PublikGateWordsTest {
         Publik.appName = "publik NoScroll"
         val s = Publik.gateScreen("sign_in")
         assertEquals("Sign in with publik", s.title)
-        assertEquals(
-            "publik NoScroll uses your publik account. Tap Sign in with publik and sign in on the publik page. Then come back here. publik NoScroll opens by itself.",
-            s.body,
-        )
+        // The sign-in runs inside the app (publikhq.com/sdk/publik.rn.md): no browser opens.
+        assertEquals("This app uses your publik account. Tap Sign in with publik and sign in here. No browser opens.", s.body)
         assertEquals(listOf("sign_in" to "Sign in with publik"), s.buttons)
     }
 

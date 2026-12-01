@@ -60,8 +60,8 @@ jobs:
             echo "$2 = $v"
             [ "$v" = "$3" ] || { echo "::error::$2 is '$v', not '$3'."; exit 1; }
           }
-          expect "$APP/Info.plist" CFBundleShortVersionString 0.1.6
-          expect "$APP/Info.plist" CFBundleVersion 6
+          expect "$APP/Info.plist" CFBundleShortVersionString 0.1.7
+          expect "$APP/Info.plist" CFBundleVersion 7
           expect "$APP/Info.plist" AppStoreBuild YES
           expect "$APP/Info.plist" PublikGateMode "$MODE"
           expect "$APP/Info.plist" CFBundleDisplayName NoScroll
@@ -96,9 +96,10 @@ jobs:
       - name: Self-test the built app in the Simulator
         run: bash .github/scripts/ios-self-test.sh ios/build/Release-iphonesimulator/NoScroll.app
 
-      # A fake publik on the runner: the gate signs in through the in-app browser, then the first
-      # onboarding screen must have its safe area (it had none in the blind test).
-      - name: After the sign-in in the in-app browser, the first onboarding screen has its safe area
+      # Sign-in smoke test with a fake publik on the runner: the gate shows publik's embedded sign-in page
+      # (/embed/claim/<code>) in the app's own web view, closes it at /embed/done and passes; no browser
+      # opens. Then the first onboarding screen must have its safe area (it had none in a blind test).
+      - name: Sign in with publik runs inside the app (no browser), then the first screen has its safe area
         if: matrix.mode == 'required'
         run: bash .github/scripts/ios-gate-layout-test.sh ios/build/Release-iphonesimulator/NoScroll.app
 

@@ -1,18 +1,21 @@
 import SafariServices
 import SwiftUI
 import UIKit
+import WebKit
 
 /// The UI of the publik gate (Publik.swift): draws each Publik.Screen and returns the button pressed.
-/// From publikhq.com/sdk/publik.swift.md, "SwiftUI", for iOS: the sign-in page opens in an in-app
-/// browser (SFSafariViewController), so the app stays in the foreground and keeps checking every 3 seconds.
+/// From publikhq.com/sdk/publik.swift.md and publik.rn.md, for iOS: Sign in with publik runs INSIDE the app.
+/// signIn(_:) shows publik's /embed/claim/<code> page in the app's own web view (PublikSignInController, in a
+/// sheet). No browser and no browser sheet opens. The sheet closes when the page reaches /embed/done.
 /// It also holds the publik rows of Settings: sign in (optional mode), sign out, delete account, usage counting.
 @MainActor
 final class PublikGateModel: ObservableObject, PublikGateUI {
     struct BrowserPage: Identifiable { let id = UUID(); let url: URL }
 
     @Published var screen: Publik.Screen?
-    /// The publik page in the in-app browser, or nil.
-    @Published var browser: BrowserPage?
+    /// Sign in with publik inside the app: publik's sign-in page in the app's web view, or nil.
+    @Published var signInPage: BrowserPage?
+    private var signInEnd: CheckedContinuation<String, Never>?
     /// True once the person is signed in to publik on this device.
     @Published private(set) var signedIn = false
     /// The publik handle, for "Signed in as" in Settings.
@@ -50,10 +53,10 @@ final class PublikGateModel: ObservableObject, PublikGateUI {
         let result = await Publik.ensureSignedIn(self)
         guard runID == id else { return } // a newer run took over
         runID = nil
-        // Close the in-app browser and wait until its dismissal is complete. Only then does the app's own
-        // screen replace the gate: a swap during the dismissal gave that screen no safe area (the title went
+        // Close the sign-in sheet and wait until its dismissal is complete. Only then does the app's own
+        // screen replace the gate: a swap during a dismissal gave that screen no safe area (the title went
         // under the Dynamic Island).
-        browser = nil
+        endSignIn("closed")
         await waitUntilBrowserIsGone()
         busy = false
         busySince = nil
@@ -64,7 +67,7 @@ final class PublikGateModel: ObservableObject, PublikGateUI {
         signInSheet = false
     }
 
-    /// Waits (at most 3 s) until no window shows the in-app browser and no presentation or dismissal is in progress.
+    /// Waits (at most 3 s) until no window shows the sign-in view and no presentation or dismissal is in progress.
     private func waitUntilBrowserIsGone() async {
         for _ in 0..<60 {
             if !Self.browserOrTransitionOnScreen() { break }
@@ -73,7 +76,7 @@ final class PublikGateModel: ObservableObject, PublikGateUI {
     }
 
     private static func browserOrTransitionOnScreen() -> Bool {
-        func hasBrowser(_ vc: UIViewController) -> Bool { vc is SFSafariViewController || vc.children.contains(where: hasBrowser) }
+        func hasBrowser(_ vc: UIViewController) -> Bool { vc is PublikSignInController || vc.children.contains(where: hasBrowser) }
         let roots = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
         for root in roots {
             var vc: UIViewController? = root
@@ -154,14 +157,33 @@ final class PublikGateModel: ObservableObject, PublikGateUI {
         if action == nil { screen = nil; busy = false; busySince = nil } else { busy = true; busySince = Date() }
     }
 
-    nonisolated func open(_ url: URL) {
-        Task { @MainActor in
-            if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                self.browser = BrowserPage(url: url)
-            } else {
-                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+    /// Sign in with publik inside the app: the sheet shows `embedURL` in PublikSignInController. Returns "done" when
+    /// the page reached /embed/done, "closed" when the person closed the sheet (or the gate stopped). No browser opens.
+    func signIn(_ embedURL: URL) async -> String {
+        if Task.isCancelled { return "closed" }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                signInEnd?.resume(returning: "closed")
+                signInEnd = c
+                signInPage = BrowserPage(url: embedURL)
             }
+        } onCancel: {
+            Task { @MainActor in self.endSignIn("closed") }
         }
+    }
+
+    /// The sheet went away. A swipe down: SwiftUI set signInPage to nil, so this is "closed". After "done" or Close the
+    /// continuation is used already, and a newer sign-in (signInPage set again) stays open.
+    func signInSheetDismissed() {
+        if signInPage == nil { endSignIn("closed") }
+    }
+
+    /// The sign-in view ended: "done" (/embed/done) or "closed" (Close, a swipe down, or the gate stopped). Closes the sheet.
+    func endSignIn(_ result: String) {
+        let c = signInEnd
+        signInEnd = nil
+        signInPage = nil
+        c?.resume(returning: result)
     }
 }
 
@@ -232,15 +254,207 @@ struct PublikGateView: View {
             .padding(.horizontal, 28)
             .padding(.vertical, 24)
         }
-        // The person closed the publik page (Done): check the sign-in at once, not at the next 3 s check.
-        .sheet(item: $model.browser, onDismiss: { Publik.pollNow() }) { page in
-            PublikBrowser(url: page.url).ignoresSafeArea()
+        // Sign in with publik inside the app. A swipe down closes it like Close ("closed").
+        .sheet(item: $model.signInPage, onDismiss: { model.signInSheetDismissed() }) { page in
+            PublikSignInView(url: page.url, origin: Publik.origin) { result in model.endSignIn(result) }
+                .ignoresSafeArea(edges: .bottom)
         }
         .task { await model.run() }
     }
 }
 
-/// SFSafariViewController in SwiftUI.
+/// PublikSignInController in SwiftUI.
+struct PublikSignInView: UIViewControllerRepresentable {
+    let url: URL
+    let origin: String
+    let end: (String) -> Void
+
+    func makeUIViewController(context: Context) -> PublikSignInController { PublikSignInController(url: url, origin: origin, end: end) }
+    func updateUIViewController(_ controller: PublikSignInController, context: Context) {}
+}
+
+/// Sign in with publik inside the app: publik's sign-in page (/embed/claim/<code>) in a WKWebView. No browser opens.
+/// - The web view keeps nothing: a non-persistent data store (no cookie or session of publik stays on the iPhone).
+/// - It loads only publik pages in the main frame (PublikLinks.signInMayLoad), opens no new window, and never hands a
+///   link to another app or to a browser: a refused link goes nowhere.
+/// - It ends with "done" when the page has loaded a path that starts with /embed/done, and with "closed" when the
+///   person taps Close.
+final class PublikSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private let url: URL
+    private let origin: String
+    private let end: (String) -> Void
+    private var reachedDone = false
+    private var ended = false
+    private let paper = UIColor(red: 0xF7 / 255, green: 0xEF / 255, blue: 0xE0 / 255, alpha: 1)
+    private let ink = UIColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x14 / 255, alpha: 1)
+    private let inkSoft = UIColor(red: 0x6B / 255, green: 0x66 / 255, blue: 0x5B / 255, alpha: 1)
+    private lazy var webView: WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent() // nothing is kept after the sheet closes
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.dataDetectorTypes = [] // no tap on a number or an address opens another app
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.allowsLinkPreview = false // no long-press preview with "Open in Safari"
+        view.isOpaque = false
+        view.backgroundColor = paper
+        view.accessibilityIdentifier = "publik-signin-web"
+        return view
+    }()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let problem = UILabel()
+    private let tryAgain = UIButton(type: .system)
+
+    init(url: URL, origin: String, end: @escaping (String) -> Void) {
+        self.url = url
+        self.origin = origin
+        self.end = end
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = paper
+
+        let title = UILabel()
+        title.text = "Sign in with publik"
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        title.textColor = ink
+        title.accessibilityTraits = .header
+
+        let close = UIButton(type: .system)
+        close.setTitle("Close", for: .normal)
+        close.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        close.tintColor = ink
+        close.accessibilityIdentifier = "publik-signin-close"
+        close.addAction(UIAction { [weak self] _ in self?.finish("closed") }, for: .touchUpInside)
+
+        let bar = UIView()
+        let line = UIView()
+        line.backgroundColor = inkSoft.withAlphaComponent(0.25)
+
+        problem.text = "publik is not reachable. Check your connection."
+        problem.font = .systemFont(ofSize: 17, weight: .medium)
+        problem.textColor = ink
+        problem.numberOfLines = 0
+        problem.textAlignment = .center
+        tryAgain.setTitle("Try again", for: .normal)
+        tryAgain.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+        tryAgain.tintColor = ink
+        tryAgain.addAction(UIAction { [weak self] _ in self?.load() }, for: .touchUpInside)
+        problem.isHidden = true
+        tryAgain.isHidden = true
+        spinner.color = ink
+        spinner.hidesWhenStopped = true
+
+        for v in [bar, title, close, line, webView, spinner, problem, tryAgain] as [UIView] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+        }
+        bar.addSubview(title)
+        bar.addSubview(close)
+        for v in [bar, line, webView, spinner, problem, tryAgain] as [UIView] { view.addSubview(v) }
+        let safe = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: safe.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 52),
+            title.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 20),
+            title.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -12),
+            close.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -8),
+            close.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            close.widthAnchor.constraint(greaterThanOrEqualToConstant: 64),
+            line.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            line.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            line.heightAnchor.constraint(equalToConstant: 0.5),
+            webView.topAnchor.constraint(equalTo: line.bottomAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            spinner.centerXAnchor.constraint(equalTo: webView.centerXAnchor),
+            spinner.topAnchor.constraint(equalTo: webView.topAnchor, constant: 48),
+            problem.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 28),
+            problem.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -28),
+            problem.topAnchor.constraint(equalTo: webView.topAnchor, constant: 48),
+            tryAgain.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            tryAgain.topAnchor.constraint(equalTo: problem.bottomAnchor, constant: 12),
+            tryAgain.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+        load()
+    }
+
+    private func load() {
+        problem.isHidden = true
+        tryAgain.isHidden = true
+        webView.isHidden = false
+        spinner.startAnimating()
+        webView.load(URLRequest(url: url))
+    }
+
+    private func finish(_ result: String) {
+        guard !ended else { return }
+        ended = true
+        webView.stopLoading()
+        end(result)
+    }
+
+    // MARK: WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let target = action.request.url else { return decisionHandler(.cancel) }
+        // targetFrame nil: a link that asks for a new window. It loads in this view when it is a publik page.
+        guard let frame = action.targetFrame else {
+            if PublikLinks.isPublikPage(target, origin: origin) { webView.load(action.request) }
+            return decisionHandler(.cancel)
+        }
+        if frame.isMainFrame, PublikLinks.isEmbedDone(target, origin: origin) { reachedDone = true }
+        decisionHandler(PublikLinks.signInMayLoad(target, mainFrame: frame.isMainFrame, origin: origin) ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        spinner.stopAnimating()
+        // After the done page loaded: the device was linked before the page moved there.
+        if reachedDone || webView.url.map({ PublikLinks.isEmbedDone($0, origin: origin) }) == true { finish("done") }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(error) }
+
+    private func failed(_ error: Error) {
+        let e = error as NSError
+        // A load this view refused (a link that is not publik), or a load that a newer one replaced (for example the
+        // move to /embed/done): nothing to show, the newer load goes on.
+        if (e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled) || (e.domain == WKError.errorDomain && e.code == 102) { return }
+        spinner.stopAnimating()
+        if reachedDone { return finish("done") } // the done page did not load, but the device was linked before the move there
+        webView.isHidden = true
+        problem.isHidden = false
+        tryAgain.isHidden = false
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if !ended { load() }
+    }
+
+    // MARK: WKUIDelegate
+
+    /// No new window, and never the system browser.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let target = action.request.url, PublikLinks.isPublikPage(target, origin: origin) { webView.load(action.request) }
+        return nil
+    }
+}
+
+/// SFSafariViewController in SwiftUI: Settings' publik pages (help, privacy, delete account) and the source code.
+/// Sign in with publik never uses it.
 struct PublikBrowser: UIViewControllerRepresentable {
     let url: URL
 

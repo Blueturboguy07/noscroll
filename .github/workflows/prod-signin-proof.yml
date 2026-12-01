@@ -1,0 +1,117 @@
+# Production sign-in proof for publik NoScroll on iOS. A Simulator app, built with the App Store build's settings
+# (Release, gate required, App Store build, the real publik app token from the secret PUBLIK_APP_TOKEN,
+# https://publikhq.com) plus the test hooks, signs in with publik INSIDE the app against production.
+# The steps and the checks are in .github/scripts/prod-signin-proof.cjs (its header lists them).
+# The code from the email reaches the runner encrypted: branch proof-channel, file otp.enc, key in the secret PROOF_KEY;
+# the email is the secret PROOF_EMAIL. Without PROOF_EMAIL it is a dry run: it types a fake address and stops
+# ("DRY_RUN_STOP before requesting a code") before it presses "Email me a code", so no email is sent.
+# The hooks are compiled only into this test build: the job store-build-has-no-proof-hook builds with the store
+# build's settings (PUBLIK_TEST_HOOKS=NO, as appstore-upload.yml) and fails if the hook is in that binary.
+# Run it:  gh workflow run prod-signin-proof.yml -R Blueturboguy07/noscroll --ref prod-signin-proof -f code_wait_minutes=8
+name: prod sign-in proof
+
+on:
+  push:
+    branches: [prod-signin-proof]
+  workflow_dispatch:
+    inputs:
+      code_wait_minutes:
+        description: Minutes to wait for the code (otp.enc on the proof-channel branch) after CODE_REQUESTED
+        required: false
+        default: "8"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # A CI run is not a user (publikhq.com/skills/telemetry.md, section 6).
+  DO_NOT_TRACK: "1"
+
+jobs:
+  ios-prod-signin:
+    name: iOS Simulator, Sign in with publik on publikhq.com
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+
+      - name: Build the Simulator app (the store build's settings, plus the test hooks)
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/NoScroll.xcodeproj -target NoScroll -configuration Release \
+            -sdk iphonesimulator -arch arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            PUBLIK_GATE_MODE=required PUBLIK_TEST_HOOKS=YES \
+            SYMROOT="$PWD/ios/build" OBJROOT="$PWD/ios/build/obj" -quiet build
+          APP=ios/build/Release-iphonesimulator/NoScroll.app
+          test -x "$APP/NoScroll"
+          grep -q '^pat_' "$APP/publik-app-token.txt" || { echo "::error::The app has no publik app token (pat_)."; exit 1; }
+          echo "OK   the app has the real publik app token (pat_, from the secret; not printed)"
+          expect() { # plist key value
+            v=$(/usr/libexec/PlistBuddy -c "Print :$2" "$1")
+            [ "$v" = "$3" ] || { echo "::error::$2 is '$v', not '$3'."; exit 1; }
+            echo "OK   $2 = $v"
+          }
+          expect "$APP/Info.plist" PublikGateMode required
+          expect "$APP/Info.plist" AppStoreBuild YES
+          expect "$APP/Info.plist" AppFullName "publik NoScroll"
+          echo "INFO version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist") ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")), commit $(git rev-parse --short HEAD)"
+          # Positive control for the store-build check: this test build has the hook.
+          strings -a "$APP/NoScroll" > "$RUNNER_TEMP/test-build-strings.txt"
+          grep -q 'PUBLIK_PROOF hook: on' "$RUNNER_TEMP/test-build-strings.txt" || { echo "::error::This test build has no PUBLIK_PROOF hook."; exit 1; }
+          echo "OK   this test build has the PUBLIK_PROOF hook"
+          echo "INFO $(grep -c -E 'PUBLIK_PROOF hook|PublikProof|PUBLIK_TEST_PRESS|PUBLIK_LAYOUT_PROBE' "$RUNNER_TEMP/test-build-strings.txt" || true) hook strings in this test build (the store build must have 0)"
+
+      - name: Sign in with publik inside the app, against production
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROOF_EMAIL: ${{ secrets.PROOF_EMAIL }}
+          PROOF_KEY: ${{ secrets.PROOF_KEY }}
+          CODE_WAIT_MINUTES: ${{ inputs.code_wait_minutes }}
+          SHOTS_DIR: ${{ runner.temp }}/shots
+        run: node .github/scripts/prod-signin-proof.cjs ios/build/Release-iphonesimulator/NoScroll.app
+
+      # Screens with no email and no code on them: the gate, the email page before typing, the app after the gate.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prod-signin-proof-screens
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  store-build-has-no-proof-hook:
+    name: The store build's settings compile no test hook
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with the store build's settings (Release, PUBLIK_TEST_HOOKS=NO, as appstore-upload.yml), for the Simulator
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+        run: |
+          cond() { xcodebuild -project ios/NoScroll.xcodeproj -target NoScroll -configuration Release "$@" -showBuildSettings 2>/dev/null \
+            | sed -n 's/^ *SWIFT_ACTIVE_COMPILATION_CONDITIONS = //p' | head -n 1; }
+          DEFAULT=$(cond); STORE=$(cond PUBLIK_TEST_HOOKS=NO)
+          echo "Release, default: '$DEFAULT'"; echo "Release, PUBLIK_TEST_HOOKS=NO: '$STORE'"
+          case " $DEFAULT $STORE " in *" PUBLIK_TEST_HOOKS "*) echo "::error::The store build's settings compile PUBLIK_TEST_HOOKS."; exit 1 ;; esac
+          echo "OK   the store build's settings have no PUBLIK_TEST_HOOKS condition"
+          xcodebuild -project ios/NoScroll.xcodeproj -target NoScroll -configuration Release \
+            -sdk iphonesimulator -arch arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            PUBLIK_GATE_MODE=required PUBLIK_TEST_HOOKS=NO \
+            SYMROOT="$PWD/ios/build" OBJROOT="$PWD/ios/build/obj" -quiet build
+          BIN=ios/build/Release-iphonesimulator/NoScroll.app/NoScroll
+          test -x "$BIN"
+          strings -a "$BIN" > "$RUNNER_TEMP/store-build-strings.txt"
+          echo "INFO $(wc -l < "$RUNNER_TEMP/store-build-strings.txt") strings in the store build's binary"
+          N=$(grep -c -E 'PUBLIK_PROOF hook|PublikProof|PUBLIK_TEST_PRESS|PUBLIK_LAYOUT_PROBE' "$RUNNER_TEMP/store-build-strings.txt" || true)
+          [ "$N" = "0" ] || { echo "::error::The store build has test hooks ($N strings)."; grep -E 'PUBLIK_PROOF hook|PublikProof|PUBLIK_TEST_PRESS|PUBLIK_LAYOUT_PROBE' "$RUNNER_TEMP/store-build-strings.txt" | head -n 10; exit 1; }
+          echo "OK   the store build has no PUBLIK_PROOF hook and no PUBLIK_TEST_PRESS or PUBLIK_LAYOUT_PROBE hook (0 strings)"

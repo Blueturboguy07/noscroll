@@ -1,39 +1,78 @@
 import XCTest
 @testable import NoScrollCore
 
-/// The app opens only publik's bare in-app pages in its in-app browser.
+/// Sign in with publik runs inside the app (publik's /embed/claim/<code> page in the app's web view).
+/// Settings opens only publik's bare in-app pages.
 final class PublikLinksTests: XCTestCase {
+    private let publik = "https://publikhq.com"
 
-    func testClaimURLGetsInAppFlag() {
-        XCTAssertEqual(PublikLinks.inAppClaimURL("https://publikhq.com/claim/ABC123")?.absoluteString,
-                       "https://publikhq.com/claim/ABC123?in_app=1")
+    func testEmbedURLFromPublikComesFirst() {
+        XCTAssertEqual(PublikLinks.embedClaimURL(embedURL: "https://publikhq.com/embed/claim/ABCD-2345",
+                                                 claimURL: "https://publikhq.com/claim/WXYZ-6789", origin: publik)?.absoluteString,
+                       "https://publikhq.com/embed/claim/ABCD-2345")
     }
 
-    func testClaimURLKeepsExistingQueryItems() {
-        XCTAssertEqual(PublikLinks.inAppClaimURL("https://publikhq.com/claim?code=ABC123&app=noscroll")?.absoluteString,
-                       "https://publikhq.com/claim?code=ABC123&app=noscroll&in_app=1")
-        // Encoded values stay exactly as publik sent them.
-        XCTAssertEqual(PublikLinks.inAppClaimURL("https://publikhq.com/claim?next=%2Fwallet%3Fa%3D1&t=a%2Bb")?.absoluteString,
-                       "https://publikhq.com/claim?next=%2Fwallet%3Fa%3D1&t=a%2Bb&in_app=1")
+    func testEmbedURLIsDerivedFromTheClaimURL() {
+        XCTAssertEqual(PublikLinks.embedClaimURL(embedURL: nil, claimURL: "https://publikhq.com/claim/ABCD-2345", origin: publik)?.absoluteString,
+                       "https://publikhq.com/embed/claim/ABCD-2345")
+        // An embed_url that is not publik's sign-in page falls back to the claim_url.
+        XCTAssertEqual(PublikLinks.embedClaimURL(embedURL: "https://evil.example/embed/claim/ABCD-2345",
+                                                 claimURL: "https://publikhq.com/claim/ABCD-2345", origin: publik)?.absoluteString,
+                       "https://publikhq.com/embed/claim/ABCD-2345")
     }
 
-    func testClaimURLReplacesAnOldInAppItemAndKeepsTheFragment() {
-        XCTAssertEqual(PublikLinks.inAppClaimURL("https://publikhq.com/claim/X?in_app=0&k=v#top")?.absoluteString,
-                       "https://publikhq.com/claim/X?k=v&in_app=1#top")
-        XCTAssertEqual(PublikLinks.inAppClaimURL("https://publikhq.com/claim/X?in_app")?.absoluteString,
-                       "https://publikhq.com/claim/X?in_app=1")
+    func testEmbedURLWithATestOrigin() {
+        XCTAssertEqual(PublikLinks.embedClaimURL(embedURL: nil, claimURL: "http://127.0.0.1:8787/claim/ABCD-2345",
+                                                 origin: "http://127.0.0.1:8787")?.absoluteString,
+                       "http://127.0.0.1:8787/embed/claim/ABCD-2345")
     }
 
-    func testClaimURLWithATestOrigin() {
-        XCTAssertEqual(PublikLinks.inAppClaimURL("http://127.0.0.1:8787/claim")?.absoluteString,
-                       "http://127.0.0.1:8787/claim?in_app=1")
+    func testEmbedURLRefusesEveryOtherPage() {
+        let refused: [(String?, String?)] = [
+            (nil, nil),
+            ("", ""),
+            ("https://publikhq.com/claim/ABCD-2345", nil),          // the site's claim page, not the embedded one
+            ("https://publikhq.com/embed/claim/", nil),             // no code
+            ("https://publikhq.com/embed/claim/../wallet", nil),    // out of /embed/claim/
+            ("http://publikhq.com/embed/claim/ABCD-2345", nil),     // not https
+            ("https://publikhq.com:8443/embed/claim/ABCD-2345", nil),
+            ("https://publikhq.com.evil.example/embed/claim/ABCD-2345", nil),
+            ("https://publikhq.com@evil.example/embed/claim/ABCD-2345", nil),
+            ("https://user@publikhq.com/embed/claim/ABCD-2345", nil),
+            ("https://publikhq.com/embed/claim/AB CD", nil),
+            ("javascript:alert(1)", "noscroll://claim/ABCD-2345"),
+            (nil, "https://publikhq.com/wallet"),                   // a claim_url with no /claim/
+            (nil, "https://evil.example/claim/ABCD-2345"),
+        ]
+        for (embed, claim) in refused {
+            XCTAssertNil(PublikLinks.embedClaimURL(embedURL: embed, claimURL: claim, origin: publik), "\(embed ?? "nil") / \(claim ?? "nil")")
+        }
     }
 
-    func testClaimURLRejectsValuesThatAreNotWebAddresses() {
-        XCTAssertNil(PublikLinks.inAppClaimURL(""))
-        XCTAssertNil(PublikLinks.inAppClaimURL("/claim/ABC"))
-        XCTAssertNil(PublikLinks.inAppClaimURL("javascript:alert(1)"))
-        XCTAssertNil(PublikLinks.inAppClaimURL("noscroll://claim"))
+    func testTheSignInEndsAtEmbedDone() {
+        XCTAssertTrue(PublikLinks.isEmbedDone(URL(string: "https://publikhq.com/embed/done")!, origin: publik))
+        XCTAssertTrue(PublikLinks.isEmbedDone(URL(string: "https://publikhq.com/embed/done?app=publik%20NoScroll")!, origin: publik))
+        XCTAssertFalse(PublikLinks.isEmbedDone(URL(string: "https://publikhq.com/embed/claim/ABCD-2345")!, origin: publik))
+        XCTAssertFalse(PublikLinks.isEmbedDone(URL(string: "https://evil.example/embed/done")!, origin: publik))
+        XCTAssertFalse(PublikLinks.isEmbedDone(URL(string: "http://publikhq.com/embed/done")!, origin: publik))
+    }
+
+    func testTheSignInViewLoadsOnlyPublikPages() {
+        func may(_ s: String, main: Bool = true) -> Bool { PublikLinks.signInMayLoad(URL(string: s)!, mainFrame: main, origin: publik) }
+        XCTAssertTrue(may("https://publikhq.com/embed/claim/ABCD-2345"))
+        XCTAssertTrue(may("https://publikhq.com/embed/done?app=x"))
+        XCTAssertFalse(may("https://accounts.google.com/o/oauth2/auth"))
+        XCTAssertFalse(may("https://example.com/"))
+        XCTAssertFalse(may("http://publikhq.com/embed/claim/ABCD-2345"))
+        XCTAssertFalse(may("mailto:help@publikhq.com"))
+        XCTAssertFalse(may("tel:123"))
+        XCTAssertFalse(may("itms-apps://apps.apple.com/app/id1"))
+        XCTAssertFalse(may("about:blank"))
+        // A frame inside publik's page (for example a check that the person is not a bot) may load https.
+        XCTAssertTrue(may("https://challenges.cloudflare.com/x", main: false))
+        XCTAssertTrue(may("about:blank", main: false))
+        XCTAssertFalse(may("http://example.com/", main: false))
+        XCTAssertFalse(may("noscroll://x", main: false))
     }
 
     func testDeleteAccountURLIsTheInAppPage() {

@@ -285,14 +285,22 @@ function browserChecks(safariBefore, safariAfter, appSeen) {
   const windows = ev.filter((e) => e.startsWith('nav-new-window '));
   if (windows.length) info(`new-window requests: ${windows.join('; ')}`);
 }
+/** The Simulator's log since the app was installed: no openURL from the app, and no launch or open of MobileSafari itself
+ *  (com.apple.mobilesafari exactly: the system starts Safari's widget extension, com.apple.mobilesafari.SafariWidgetExtension, by itself). */
 function openUrlLogCheck(sinceMs) {
-  const minutes = Math.max(1, Math.ceil((Date.now() - sinceMs) / 60_000) + 1);
-  const r = sh('xcrun', ['simctl', 'spawn', UDID, 'log', 'show', '--last', `${minutes}m`, '--style', 'compact',
-    '--predicate', '(eventMessage CONTAINS "com.apple.mobilesafari" AND (eventMessage CONTAINS[c] "open" OR eventMessage CONTAINS[c] "launch" OR eventMessage CONTAINS[c] "bootstrap" OR eventMessage CONTAINS[c] "activat")) OR (process == "NoScroll" AND eventMessage CONTAINS[c] "openURL")'], { timeout: 120_000 });
+  const d = new Date(sinceMs - 2000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const start = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const r = sh('xcrun', ['simctl', 'spawn', UDID, 'log', 'show', '--start', start, '--style', 'compact',
+    '--predicate', 'eventMessage CONTAINS "com.apple.mobilesafari" OR (process == "NoScroll" AND eventMessage CONTAINS[c] "openURL")'], { timeout: 120_000 });
   if (r.status !== 0) return info(`the Simulator log could not be read (${(r.stderr || '').trim().slice(0, 120)})`);
-  const lines = r.stdout.split('\n').filter((l) => /mobilesafari|openURL/i.test(l) && !/^Timestamp|^Filtering/.test(l));
-  check('the Simulator log has no openURL from the app and no line about MobileSafari', lines.length === 0, `${lines.length} line(s)`);
-  for (const l of lines.slice(0, 5)) info(`log: ${l.slice(0, 200)}`);
+  const all = r.stdout.split('\n').filter((l) => /mobilesafari|openURL/i.test(l) && !/^Timestamp|^Filtering/.test(l));
+  const safari = all.filter((l) => /com\.apple\.mobilesafari(?![\w.])/.test(l) && /open|launch|bootstrap|activat/i.test(l));
+  const openUrl = all.filter((l) => /\bNoScroll\[/.test(l) && /openURL/i.test(l));
+  info(`Simulator log since ${start}: ${all.length} line(s) name com.apple.mobilesafari* (Safari's widget extension is started by the system)`);
+  check('the Simulator log has no openURL from the app and no launch or open of MobileSafari', safari.length === 0 && openUrl.length === 0,
+    `${safari.length} MobileSafari line(s), ${openUrl.length} openURL line(s) from the app`);
+  for (const l of [...safari, ...openUrl].slice(0, 5)) info(`log: ${l.slice(0, 220)}`);
 }
 
 // ---------- the proof ----------

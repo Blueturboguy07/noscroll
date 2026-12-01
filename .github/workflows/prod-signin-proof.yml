@@ -11,8 +11,6 @@
 name: prod sign-in proof
 
 on:
-  push:
-    branches: [prod-signin-proof]
   workflow_dispatch:
     inputs:
       code_wait_minutes:
@@ -77,7 +75,7 @@ jobs:
           SHOTS_DIR: ${{ runner.temp }}/shots
         run: node .github/scripts/prod-signin-proof.cjs ios/build/Release-iphonesimulator/NoScroll.app
 
-      # Screens with no email and no code on them: the gate, the email page before typing, the app after the gate.
+      # Screens with no email and no code on them: the sign-in sheet opening, the email page before typing, the app after the gate.
       - uses: actions/upload-artifact@v4
         if: always()
         with:

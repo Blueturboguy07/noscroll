@@ -291,10 +291,11 @@ function openUrlLogCheck(sinceMs) {
   const d = new Date(sinceMs - 2000);
   const pad = (n) => String(n).padStart(2, '0');
   const start = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  // process != "log": the log command writes its own arguments (this predicate) to the log.
   const r = sh('xcrun', ['simctl', 'spawn', UDID, 'log', 'show', '--start', start, '--style', 'compact',
-    '--predicate', 'eventMessage CONTAINS "com.apple.mobilesafari" OR (process == "NoScroll" AND eventMessage CONTAINS[c] "openURL")'], { timeout: 120_000 });
+    '--predicate', '(eventMessage CONTAINS "com.apple.mobilesafari" OR (process == "NoScroll" AND eventMessage CONTAINS[c] "openURL")) AND process != "log"'], { timeout: 120_000 });
   if (r.status !== 0) return info(`the Simulator log could not be read (${(r.stderr || '').trim().slice(0, 120)})`);
-  const all = r.stdout.split('\n').filter((l) => /mobilesafari|openURL/i.test(l) && !/^Timestamp|^Filtering/.test(l));
+  const all = r.stdout.split('\n').filter((l) => /mobilesafari|openURL/i.test(l) && !/^Timestamp|^Filtering/.test(l) && !/\slog\[\d+:/.test(l));
   const safari = all.filter((l) => /com\.apple\.mobilesafari(?![\w.])/.test(l) && /open|launch|bootstrap|activat/i.test(l));
   const openUrl = all.filter((l) => /\bNoScroll\[/.test(l) && /openURL/i.test(l));
   info(`Simulator log since ${start}: ${all.length} line(s) name com.apple.mobilesafari* (Safari's widget extension is started by the system)`);
@@ -327,7 +328,7 @@ async function main() {
   }
   check('the hook is on in this test build', events().some((e) => e.startsWith('PUBLIK_PROOF hook: on')));
   if (!check('the gate shows "Sign in with publik" (button sign_in)', !!gate && /^gate-screen id=sign_in buttons=sign_in$/.test(gate), gate || 'no gate screen')) return;
-  screenshot('1-gate.png');
+  screenshot('1-sign-in-sheet-opens.png');
   const press = await waitEvent(/^gate-press sign_in /, 20_000);
   check('the gate\'s "Sign in with publik" button was pressed (its own action, PUBLIK_TEST_PRESS)', !!press);
   const open = await waitEvent(/^signin-open /, 30_000);

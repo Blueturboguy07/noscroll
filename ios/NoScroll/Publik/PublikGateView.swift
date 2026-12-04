@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SafariServices
 import SwiftUI
 import UIKit
@@ -271,20 +272,34 @@ struct PublikSignInView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> PublikSignInController { PublikSignInController(url: url, origin: origin, end: end) }
     func updateUIViewController(_ controller: PublikSignInController, context: Context) {}
+    /// The view goes away (for example the gate stopped): a sign-in sheet that is still open closes too.
+    static func dismantleUIViewController(_ controller: PublikSignInController, coordinator: ()) { controller.cancelSheet() }
 }
 
 /// Sign in with publik inside the app: publik's sign-in page (/embed/claim/<code>) in a WKWebView. No browser opens.
 /// - The web view keeps nothing: a non-persistent data store (no cookie or session of publik stays on the iPhone).
 /// - It loads only publik pages in the main frame (PublikLinks.signInMayLoad), opens no new window, and never hands a
 ///   link to another app or to a browser: a refused link goes nowhere.
+/// - Google and GitHub (0.1.8): the page has `?signin=sheet&cb=noscroll://publik-signin-done`, so publik shows
+///   "Continue with Google" and "Continue with GitHub". A press moves the page to publik-signin://oauth?url=…; this
+///   view cancels that move and opens the address in the system sign-in sheet (ASWebAuthenticationSession), only
+///   when it is publik's /signin-popup page (PublikLinks.signInSheetURL). The page waits for the result by itself.
+///   When the sheet ends (Continue, or Cancel), nothing else changes here: the page goes on, or the person uses its
+///   own Cancel or Close.
 /// - It ends with "done" when the page has loaded a path that starts with /embed/done, and with "closed" when the
 ///   person taps Close.
-final class PublikSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class PublikSignInController: UIViewController, WKNavigationDelegate, WKUIDelegate, ASWebAuthenticationPresentationContextProviding {
+    /// The app's own URL scheme (Info.plist CFBundleURLSchemes): publik's page ends the sign-in sheet with a move to
+    /// noscroll://publik-signin-done.
+    static let sheetCallbackScheme = "noscroll"
     private let url: URL
     private let origin: String
     private let end: (String) -> Void
     private var reachedDone = false
     private var ended = false
+    /// The system sign-in sheet for Google or GitHub, while it is open, and its id (an old sheet's end changes nothing).
+    private var sheet: ASWebAuthenticationSession?
+    private var sheetID: UUID?
     private let paper = UIColor(red: 0xF7 / 255, green: 0xEF / 255, blue: 0xE0 / 255, alpha: 1)
     private let ink = UIColor(red: 0x14 / 255, green: 0x14 / 255, blue: 0x14 / 255, alpha: 1)
     private let inkSoft = UIColor(red: 0x6B / 255, green: 0x66 / 255, blue: 0x5B / 255, alpha: 1)
@@ -307,7 +322,8 @@ final class PublikSignInController: UIViewController, WKNavigationDelegate, WKUI
     private let tryAgain = UIButton(type: .system)
 
     init(url: URL, origin: String, end: @escaping (String) -> Void) {
-        self.url = url
+        // Ask publik for the Google and GitHub buttons: this view opens them in the system sign-in sheet.
+        self.url = PublikLinks.embedClaimURLWithSignInSheet(url, callbackScheme: Self.sheetCallbackScheme)
         self.origin = origin
         self.end = end
         super.init(nibName: nil, bundle: nil)
@@ -402,13 +418,117 @@ final class PublikSignInController: UIViewController, WKNavigationDelegate, WKUI
         guard !ended else { return }
         ended = true
         webView.stopLoading()
-        end(result)
+        guard sheet != nil else { return end(result) }
+        // The page ended the sign-in while the sign-in sheet is still open: close the sheet first, and close this
+        // view only after the sheet has gone (a dismissal during another one can leave this view on the screen).
+        cancelSheet()
+        endAfterSheet(result, tries: 0)
+    }
+
+    private func endAfterSheet(_ result: String, tries: Int) {
+        if tries >= 40 || !sheetOnScreen() { return end(result) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.endAfterSheet(result, tries: tries + 1) }
+    }
+
+    /// True while a screen above this view, or a presentation or dismissal, is still on this view's window.
+    private func sheetOnScreen() -> Bool {
+        guard let window = view.window, var top = window.rootViewController else { return false }
+        if top.isBeingPresented || top.isBeingDismissed { return true }
+        while let next = top.presentedViewController {
+            if next.isBeingPresented || next.isBeingDismissed { return true }
+            top = next
+        }
+        var mine: UIViewController = self
+        while let up = mine.parent { mine = up }
+        return top !== mine
+    }
+
+    // MARK: The system sign-in sheet (Google and GitHub)
+
+    /// Opens publik's /signin-popup page in the system sign-in sheet. It shares the Safari sign-in of the iPhone
+    /// (prefersEphemeralWebBrowserSession = false), so a person who is signed in to Google there signs in faster.
+    /// It ends at noscroll://publik-signin-done (publik's Continue) or when the person cancels it. Either way this view
+    /// changes nothing: the page in it asks publik for the result by itself.
+    private func openSheet(_ page: URL) {
+        cancelSheet() // one sheet at a time
+        let id = UUID()
+        let onEnd: ASWebAuthenticationSession.CompletionHandler = { [weak self] callback, error in
+            DispatchQueue.main.async {
+                #if PUBLIK_TEST_HOOKS
+                if let callback {
+                    print("publik-sheet: ended at \(callback.scheme ?? "")://\(callback.host ?? "")")
+                } else {
+                    let e = error as NSError?
+                    print("publik-sheet: ended without the callback (\(e?.domain ?? "") \(e?.code ?? 0))")
+                }
+                #endif
+                // Continue (the callback) or Cancel: nothing else changes. The page in this view goes on by itself.
+                guard let self, self.sheetID == id else { return }
+                self.sheet = nil
+                self.sheetID = nil
+            }
+        }
+        let session: ASWebAuthenticationSession
+        if #available(iOS 17.4, *) {
+            session = ASWebAuthenticationSession(url: page, callback: ASWebAuthenticationSession.Callback.customScheme(Self.sheetCallbackScheme), completionHandler: onEnd)
+        } else {
+            session = ASWebAuthenticationSession(url: page, callbackURLScheme: Self.sheetCallbackScheme, completionHandler: onEnd)
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = false
+        #if PUBLIK_TEST_HOOKS
+        // CI only: a sheet with no shared sign-in asks no "wants to use … to sign in" question, so it runs unattended.
+        if Publik.hook("PUBLIK_SHEET_EPHEMERAL") == "1" { session.prefersEphemeralWebBrowserSession = true }
+        #endif
+        sheet = session
+        sheetID = id
+        let started = session.start()
+        #if PUBLIK_TEST_HOOKS
+        print("publik-sheet: \(started ? "opened" : "did not open") \(page.scheme ?? "")://\(page.host ?? "")\(page.port.map { ":\($0)" } ?? "")\(page.path)")
+        // CI only: the person cancels the sheet after this many seconds.
+        if started, let after = Double(Publik.hook("PUBLIK_SHEET_CANCEL_AFTER") ?? ""), after > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in
+                guard let self, self.sheetID == id else { return }
+                print("publik-sheet: the test hook cancels the sheet")
+                self.cancelSheet()
+            }
+        }
+        #endif
+        if !started, sheetID == id {
+            sheet = nil
+            sheetID = nil
+        }
+    }
+
+    /// Closes the sign-in sheet, if one is open. The page in this view goes on (it has its own Cancel).
+    func cancelSheet() {
+        let open = sheet
+        sheet = nil
+        sheetID = nil
+        open?.cancel()
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        if let window = view.window { return window }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        return windows.first(where: \.isKeyWindow) ?? windows.first ?? ASPresentationAnchor()
     }
 
     // MARK: WKNavigationDelegate
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let target = action.request.url else { return decisionHandler(.cancel) }
+        // "Continue with Google" or "Continue with GitHub": the page moves to publik-signin://oauth?url=…. The move never
+        // happens. The sheet opens only for the page itself (the main frame) and only on publik's /signin-popup page.
+        if PublikLinks.isSignInSheetRequest(target) {
+            decisionHandler(.cancel)
+            let page = action.targetFrame?.isMainFrame == true ? PublikLinks.signInSheetURL(from: target, origin: origin) : nil
+            if let page { openSheet(page) }
+            #if PUBLIK_TEST_HOOKS
+            if page == nil { print("publik-sheet: refused a request (not publik's /signin-popup page, or not the page itself)") }
+            #endif
+            return
+        }
         // targetFrame nil: a link that asks for a new window. It loads in this view when it is a publik page.
         guard let frame = action.targetFrame else {
             if PublikLinks.isPublikPage(target, origin: origin) { webView.load(action.request) }

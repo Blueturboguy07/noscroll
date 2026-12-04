@@ -10,6 +10,9 @@ name: publik test builds
 on:
   push:
     branches: [signin-gate]
+  # A pull request into the release branch runs the same builds and the sign-in smoke test.
+  pull_request:
+    branches: [signin-gate]
   workflow_dispatch:
 
 permissions:
@@ -60,8 +63,10 @@ jobs:
             echo "$2 = $v"
             [ "$v" = "$3" ] || { echo "::error::$2 is '$v', not '$3'."; exit 1; }
           }
-          expect "$APP/Info.plist" CFBundleShortVersionString 0.1.7
-          expect "$APP/Info.plist" CFBundleVersion 7
+          expect "$APP/Info.plist" CFBundleShortVersionString 0.1.8
+          expect "$APP/Info.plist" CFBundleVersion 8
+          # The app's own URL scheme: publik's page ends the Google and GitHub sign-in sheet at noscroll://publik-signin-done.
+          expect "$APP/Info.plist" CFBundleURLTypes:0:CFBundleURLSchemes:0 noscroll
           expect "$APP/Info.plist" AppStoreBuild YES
           expect "$APP/Info.plist" PublikGateMode "$MODE"
           expect "$APP/Info.plist" CFBundleDisplayName NoScroll
@@ -97,9 +102,12 @@ jobs:
         run: bash .github/scripts/ios-self-test.sh ios/build/Release-iphonesimulator/NoScroll.app
 
       # Sign-in smoke test with a fake publik on the runner: the gate shows publik's embedded sign-in page
-      # (/embed/claim/<code>) in the app's own web view, closes it at /embed/done and passes; no browser
-      # opens. Then the first onboarding screen must have its safe area (it had none in a blind test).
-      - name: Sign in with publik runs inside the app (no browser), then the first screen has its safe area
+      # (/embed/claim/<code>?signin=sheet&cb=noscroll://publik-signin-done) in the app's own web view. The page's
+      # Google request (publik-signin://oauth?url=...) opens only publik's /signin-popup page in the system sign-in
+      # sheet; two other addresses are refused. Two cases: the sheet ends at the cb address, or the person cancels
+      # it. Each time the view closes at /embed/done and the gate passes. Then the first onboarding screen must have
+      # its safe area (it had none in a blind test).
+      - name: Sign in with publik runs inside the app; Google opens only publik's page in the system sign-in sheet; then the first screen has its safe area
         if: matrix.mode == 'required'
         run: bash .github/scripts/ios-gate-layout-test.sh ios/build/Release-iphonesimulator/NoScroll.app
 

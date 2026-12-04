@@ -2,7 +2,8 @@ import Foundation
 
 /// The publik pages that the app shows.
 /// - Sign in with publik runs INSIDE the app: publik's /embed/claim/<code> page in the app's own web view
-///   (PublikSignInController). No browser and no browser sheet opens.
+///   (PublikSignInController). No browser opens. Only "Continue with Google" and "Continue with GitHub" open
+///   publik's /signin-popup page in the system sign-in sheet, because those two refuse a web view.
 /// - Settings opens publik's bare "in-app" pages (no site navigation, no footer, no prices and no plan
 ///   links) in its in-app browser.
 public enum PublikLinks {
@@ -56,6 +57,53 @@ public enum PublikLinks {
         if mainFrame { return false }
         let text = url.absoluteString.lowercased()
         return url.scheme?.lowercased() == "https" || text == "about:blank" || text == "about:srcdoc"
+    }
+
+    // MARK: Google and GitHub in the system sign-in sheet (0.1.8)
+    //
+    // Google and GitHub refuse to sign in inside an app's web view. With `?signin=sheet&cb=<scheme>://publik-signin-done`
+    // on the embedded page, publik shows "Continue with Google" and "Continue with GitHub". A press moves the page to
+    // `publik-signin://oauth?url=<publik's /signin-popup page>`. The sign-in view cancels that move and opens the page
+    // in the system sign-in sheet (ASWebAuthenticationSession). There the person signs in and presses Continue; the
+    // page then moves to the cb address, which ends the sheet. The embedded page asks publik for the result by itself
+    // and moves to /embed/done as before.
+
+    /// The address that ends the system sign-in sheet: the app's own URL scheme, never a web address.
+    public static func signInSheetCallback(scheme: String) -> String {
+        "\(scheme.lowercased())://publik-signin-done"
+    }
+
+    /// The embedded sign-in page with `signin=sheet` and `cb=<scheme>://publik-signin-done`, so that publik shows
+    /// the Google and GitHub buttons. The other query items of the page stay; an old `signin` or `cb` is replaced.
+    public static func embedClaimURLWithSignInSheet(_ url: URL, callbackScheme: String) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        var items = (parts.queryItems ?? []).filter { $0.name != "signin" && $0.name != "cb" }
+        items.append(URLQueryItem(name: "signin", value: "sheet"))
+        items.append(URLQueryItem(name: "cb", value: signInSheetCallback(scheme: callbackScheme)))
+        parts.queryItems = items
+        return parts.url ?? url
+    }
+
+    /// The page asks for the system sign-in sheet: a move to `publik-signin:…`. The sign-in view cancels every
+    /// such move, also one that `signInSheetURL` refuses.
+    public static func isSignInSheetRequest(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "publik-signin"
+    }
+
+    /// The page to open in the system sign-in sheet, from the page's request `publik-signin://oauth?url=<address>`.
+    /// Only publik's own sign-in window passes: the address must start with `<origin>/signin-popup?` (in the App
+    /// Store build `https://publikhq.com/signin-popup?`), with the same scheme, host and port as publik, the path
+    /// /signin-popup and no user name or password. nil for anything else: then no sheet opens.
+    public static func signInSheetURL(from request: URL, origin: String) -> URL? {
+        guard isSignInSheetRequest(request), request.host?.lowercased() == "oauth",
+              let items = URLComponents(url: request, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        let values = items.filter { $0.name == "url" }.compactMap(\.value)
+        guard values.count == 1, let text = values.first,
+              text.hasPrefix("\(origin)/signin-popup?"),
+              !text.contains(where: { $0.isWhitespace || $0 == "\\" }),
+              let url = URL(string: text), isPublikPage(url, origin: origin), url.path == "/signin-popup"
+        else { return nil }
+        return url
     }
 
     /// Delete account: publik's bare in-app delete page.

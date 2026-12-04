@@ -75,6 +75,94 @@ final class PublikLinksTests: XCTestCase {
         XCTAssertFalse(may("noscroll://x", main: false))
     }
 
+    // MARK: Google and GitHub in the system sign-in sheet (0.1.8)
+
+    func testTheEmbedPageAsksForTheSignInSheet() {
+        XCTAssertEqual(PublikLinks.signInSheetCallback(scheme: "noscroll"), "noscroll://publik-signin-done")
+        let page = PublikLinks.embedClaimURLWithSignInSheet(URL(string: "https://publikhq.com/embed/claim/ABCD-2345")!, callbackScheme: "noscroll")
+        XCTAssertEqual(page.absoluteString, "https://publikhq.com/embed/claim/ABCD-2345?signin=sheet&cb=noscroll://publik-signin-done")
+        let query = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(query.first(where: { $0.name == "signin" })?.value, "sheet")
+        XCTAssertEqual(query.first(where: { $0.name == "cb" })?.value, "noscroll://publik-signin-done")
+        // The cb address has the form that publik accepts (lib/embed/paths.ts SHEET_CALLBACK_RE).
+        let cb = query.first(where: { $0.name == "cb" })?.value ?? ""
+        XCTAssertNotNil(cb.range(of: "^[a-z][a-z0-9+.-]{1,40}://publik-signin-done$", options: .regularExpression))
+        // The page is still publik's embedded sign-in page, so the view may start on it.
+        XCTAssertTrue(PublikLinks.signInMayLoad(page, mainFrame: true, origin: publik))
+        XCTAssertFalse(PublikLinks.isEmbedDone(page, origin: publik))
+    }
+
+    func testTheSheetQueryKeepsTheOtherItemsAndReplacesAnOldOne() {
+        let page = PublikLinks.embedClaimURLWithSignInSheet(URL(string: "https://publikhq.com/embed/claim/ABCD-2345?ref=app&signin=popup&cb=x")!,
+                                                            callbackScheme: "noscroll")
+        let query = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(query.map(\.name), ["ref", "signin", "cb"])
+        XCTAssertEqual(query.map { $0.value ?? "" }, ["app", "sheet", "noscroll://publik-signin-done"])
+        XCTAssertEqual(page.path, "/embed/claim/ABCD-2345")
+    }
+
+    /// publik's request, as the page makes it: publik-signin://oauth?url=encodeURIComponent(<origin>/signin-popup?…&cb=…).
+    private func request(_ address: String) -> URL {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.!~*'()") // encodeURIComponent keeps these
+        return URL(string: "publik-signin://oauth?url=" + address.addingPercentEncoding(withAllowedCharacters: allowed)!)!
+    }
+
+    func testTheSheetOpensOnlyPublikSignInWindow() {
+        let popup = "https://publikhq.com/signin-popup?provider=google&code=ABCD-2345&n=" + String(repeating: "ab", count: 32)
+            + "&cb=noscroll%3A%2F%2Fpublik-signin-done"
+        let req = request(popup)
+        XCTAssertTrue(PublikLinks.isSignInSheetRequest(req))
+        XCTAssertEqual(PublikLinks.signInSheetURL(from: req, origin: publik)?.absoluteString, popup)
+        XCTAssertEqual(PublikLinks.signInSheetURL(from: req, origin: publik)?.host, "publikhq.com")
+        // GitHub too.
+        XCTAssertNotNil(PublikLinks.signInSheetURL(from: request(popup.replacingOccurrences(of: "google", with: "github")), origin: publik))
+        // The request itself is never a page the view loads.
+        XCTAssertFalse(PublikLinks.signInMayLoad(req, mainFrame: true, origin: publik))
+        XCTAssertFalse(PublikLinks.signInMayLoad(req, mainFrame: false, origin: publik))
+    }
+
+    func testTheSheetRefusesEveryOtherAddress() {
+        let refused = [
+            "https://evil.example/signin-popup?provider=google",           // another site
+            "https://publikhq.com.evil.example/signin-popup?provider=google",
+            "https://publikhq.com@evil.example/signin-popup?provider=google",
+            "https://user@publikhq.com/signin-popup?provider=google",
+            "http://publikhq.com/signin-popup?provider=google",            // not https
+            "https://publikhq.com:8443/signin-popup?provider=google",
+            "https://publikhq.com/signin-popup",                           // no query: not the window the page opens
+            "https://publikhq.com/signin-popup/../wallet?x=1",
+            "https://publikhq.com/signin-popupx?provider=google",
+            "https://publikhq.com/wallet?next=/signin-popup?provider=google",
+            "https://publikhq.com/embed/claim/ABCD-2345",
+            "https://accounts.google.com/o/oauth2/auth?client_id=x",
+            "javascript:alert(1)",
+            "noscroll://publik-signin-done",
+            "https://publikhq.com/signin-popup?provider=google x",
+            "",
+        ]
+        for address in refused {
+            XCTAssertNil(PublikLinks.signInSheetURL(from: request(address), origin: publik), address)
+        }
+        let good = "https://publikhq.com/signin-popup?provider=google&n=1"
+        // Not a publik-signin://oauth request, or two url items, or none.
+        XCTAssertNil(PublikLinks.signInSheetURL(from: URL(string: "publik-signin://other?url=" + good)!, origin: publik))
+        XCTAssertNil(PublikLinks.signInSheetURL(from: URL(string: "https://publikhq.com/oauth?url=" + good)!, origin: publik))
+        XCTAssertNil(PublikLinks.signInSheetURL(from: URL(string: "publik-signin://oauth?url=\(good)&url=https://evil.example/")!, origin: publik))
+        XCTAssertNil(PublikLinks.signInSheetURL(from: URL(string: "publik-signin://oauth")!, origin: publik))
+        XCTAssertFalse(PublikLinks.isSignInSheetRequest(URL(string: "https://publikhq.com/signin-popup?x=1")!))
+    }
+
+    func testTheSheetWithATestOrigin() {
+        let origin = "http://127.0.0.1:8787"
+        let popup = "\(origin)/signin-popup?provider=google&code=ABCD-2345&n=1"
+        XCTAssertEqual(PublikLinks.signInSheetURL(from: request(popup), origin: origin)?.absoluteString, popup)
+        // The App Store build's origin never opens a test address, and the reverse.
+        XCTAssertNil(PublikLinks.signInSheetURL(from: request(popup), origin: publik))
+        XCTAssertNil(PublikLinks.signInSheetURL(from: request("https://publikhq.com/signin-popup?provider=google"), origin: origin))
+        XCTAssertNil(PublikLinks.signInSheetURL(from: request("http://127.0.0.1:9999/signin-popup?provider=google"), origin: origin))
+    }
+
     func testDeleteAccountURLIsTheInAppPage() {
         XCTAssertEqual(PublikLinks.deleteAccountURL(origin: "https://publikhq.com")?.absoluteString,
                        "https://publikhq.com/in-app/delete-account")

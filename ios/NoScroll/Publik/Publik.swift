@@ -8,7 +8,9 @@
 //   1. loads or provisions this device's publik key (POST /api/v1/installs);
 //   2. shows Sign in with publik until GET /api/v1/wallet says "claimed" (required mode: no other way past it).
 //      The sign-in runs INSIDE the app: ui.signIn(embedURL) shows publik's /embed/claim/<code> page in the app's
-//      own web view (PublikSignInController). No browser and no browser sheet opens: the gate has no way to open one;
+//      own web view (PublikSignInController). No browser opens: the gate has no way to open one. Only the page's
+//      "Continue with Google" / "Continue with GitHub" open publik's /signin-popup page in the system sign-in sheet
+//      (PublikSignInController, since 0.1.8), because Google and GitHub refuse a web view;
 //   3. when usesAI: uses the publik account for AI, with no pay screen (setChoice changes it);
 //   4. starts usage counting: app_opened now, active_session every 30 minutes (POST /api/v1/telemetry).
 // Settings: signOut() (POST /api/v1/installs/revoke), deleteLocalData() before deleteAccountURL, usageConsent.

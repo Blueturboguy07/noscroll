@@ -65,7 +65,7 @@ env:
   DO_NOT_TRACK: "1"
   TEAM_ID: R5R3ZS54LV
   # App Store bundle ids: {"id in the repo": "id in App Store Connect"} (the same as appstore-upload.yml).
-  STORE_IDS: '{"app.noscroll": "com.publikhq.noscroll", "app.noscroll.widget": "com.publikhq.noscroll.widget"}'
+  STORE_IDS: '{"$(APP_BUNDLE_ID)": "com.publikhq.noscroll", "$(APP_BUNDLE_ID).widget": "com.publikhq.noscroll.widget"}'
   MAIN_BUNDLE_ID: com.publikhq.noscroll
 
 jobs:

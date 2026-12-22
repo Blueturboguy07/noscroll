@@ -1,5 +1,11 @@
 // Build settings for both targets (the app and the widget), set on the project.
 
+// Base bundle identifier for both targets: the app uses $(APP_BUNDLE_ID) and the widget
+// uses $(APP_BUNDLE_ID).widget. Change this to a unique value when signing with a personal
+// Apple ID (for example: APP_BUNDLE_ID = app.noscroll.yourname), because Apple requires
+// globally unique App IDs and matching prefixes for embedded extensions.
+APP_BUNDLE_ID = app.noscroll
+
 // The short name under the icon (CFBundleDisplayName). "publik NoScroll" is too long:
 // iOS cuts a home-screen label at about 12 characters.
 APP_DISPLAY_NAME = NoScroll

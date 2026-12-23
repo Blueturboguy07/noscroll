@@ -73,13 +73,20 @@ function isEnabled(name: string, s: Surface): boolean {
 }
 
 /**
+ * A photo post with music carries a link to "/reels/audio/...". That is a label on an ordinary post, not a Reel,
+ * so it never decides that the box around it goes away.
+ */
+const REEL_LINK = "a[href^='/reels/']";
+const REEL_LINK_NOT_MUSIC = "a[href^='/reels/']:not([href^='/reels/audio/'])";
+
+/**
  * A rule for a box inside the feed never takes the posts with it. The rule for the row of Reels is
  * "section:has(a Reels link)", and on Instagram the feed is a section too, so the whole feed disappeared.
  * Only the Block Feed switches may remove posts.
  */
 function selectorsOf(name: string, rule: DomRemoveSurface): string[] {
   if (name === 'feed' || name === 'home-feed') return rule.selectors;
-  return rule.selectors.map((sel) => (sel.includes(':has(') ? `${sel}:not(:has(article))` : sel));
+  return rule.selectors.map((sel) => (sel.includes(':has(') ? `${sel.replace(REEL_LINK, REEL_LINK_NOT_MUSIC)}:not(:has(article))` : sel));
 }
 
 /* ------------------------------------------------------------------ CSS */

@@ -14,6 +14,7 @@
 
 import { extendAuthAllowList, isAuthSurface, resetAuthAllowList } from './authguard.js';
 import { configureBridge, send } from './bridge.js';
+import { detach } from './detach.js';
 import { clearSweeps, registerSweep, startObserver, stopObserver, sweepNow } from './observer.js';
 import { configureProbe, flush, record } from './probe.js';
 import { compile, installRouteHooks, matchesAny, onRouteChange, rewrite } from './routes.js';
@@ -71,6 +72,16 @@ function isEnabled(name: string, s: Surface): boolean {
   return s.defaultEnabled ?? false;
 }
 
+/**
+ * A rule for a box inside the feed never takes the posts with it. The rule for the row of Reels is
+ * "section:has(a Reels link)", and on Instagram the feed is a section too, so the whole feed disappeared.
+ * Only the Block Feed switches may remove posts.
+ */
+function selectorsOf(name: string, rule: DomRemoveSurface): string[] {
+  if (name === 'feed' || name === 'home-feed') return rule.selectors;
+  return rule.selectors.map((sel) => (sel.includes(':has(') ? `${sel}:not(:has(article))` : sel));
+}
+
 /* ------------------------------------------------------------------ CSS */
 
 /**
@@ -84,8 +95,10 @@ function buildCss(): string {
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (!isEnabled(name, s)) continue;
     if (s.kind === 'dom-remove') {
-      const sel = (s as DomRemoveSurface).selectors.join(',\n');
-      if (sel.trim()) chunks.push(`${sel} { display: none !important; }`);
+      // One CSS rule each: a browser drops a whole list when it cannot read one selector in it.
+      for (const sel of selectorsOf(name, s as DomRemoveSurface)) {
+        if (sel.trim()) chunks.push(`${sel} { display: none !important; }`);
+      }
     } else if (s.kind === 'style') {
       chunks.push((s as StyleSurface).css);
     }
@@ -207,7 +220,7 @@ function sweepDom(): void {
     if (rule.onlyOnRoutes && !matchesAny(path, compile(rule.onlyOnRoutes))) continue;
 
     let count = 0;
-    for (const sel of rule.selectors) {
+    for (const sel of selectorsOf(name, rule)) {
       let nodes: NodeListOf<Element>;
       try {
         nodes = document.querySelectorAll(sel);
@@ -221,7 +234,7 @@ function sweepDom(): void {
         if (rule.suppression === 'hide') {
           (n as HTMLElement).style.setProperty('display', 'none', 'important');
         } else {
-          n.remove();
+          detach(n);
         }
         // Removing one nav icon otherwise misaligns the rest and leaves a dead
         // tap zone where the icon used to be.
@@ -342,6 +355,10 @@ export function start(config: EngineConfig): boolean {
   [serviceName, service] = picked;
 
   extendAuthAllowList(service.authAllowList);
+  // Registered before the sign-in check: a page that starts as a sign-in page and becomes the feed
+  // without a reload needs the sweep too.
+  clearSweeps();
+  registerSweep(sweepDom);
 
   inert = isAuthSurface(location);
   if (inert) {
@@ -353,8 +370,6 @@ export function start(config: EngineConfig): boolean {
   }
 
   applyCss();
-  clearSweeps();
-  registerSweep(sweepDom);
   startObserver();
   installRouteHooks();
   onRouteChange(handleRoute);

@@ -49,10 +49,14 @@ The engine is byte-identical on both platforms. Everything platform-specific sta
 
 ### The app
 
-**iOS.** First run is a narrative, not a checklist: how much you scroll → how old you are →
+**iOS.** First run is one screen, and its first button opens the home screen. A second button,
+"See what scrolling costs you", shows the story: how much you scroll → how old you are →
 **your life in weeks**, with every band and the percentage derived from your two answers (at 18,
-scrolling 4.8h of a 5h daily surplus, that is 96% of your remaining free time). Then the
-permissions, then out.
+scrolling 4.8h of a 5h daily surplus, that is 96% of your remaining free time).
+
+Blocking works inside NoScroll only. It does not block the Instagram or YouTube apps: the home screen
+says so and offers two ways to close that gap (delete the app, or set a time limit for it in Screen
+Time). The app is built for iPhone; an iPad can install it and runs it in an iPhone-sized window.
 
 Home is one service at a time, with today's usage, that service's switches, and a five-tab shell —
 Sleep, everything-blocked, Home, Shield, You. A WidgetKit extension puts the same services on your

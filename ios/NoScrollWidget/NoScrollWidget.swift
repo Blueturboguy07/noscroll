@@ -109,6 +109,9 @@ struct NoScrollWidgetView: View {
             }
         }
         .containerBackground(Color(red: 0.97, green: 0.94, blue: 0.88), for: .widget)
+        // The small widget has one tile and is one tap target: without this a tap opens the app and
+        // nothing else. The larger sizes use the Link of each tile.
+        .widgetURL(family == .systemSmall ? shown.first.map { URL(string: "noscroll://open/\($0.id)")! } : nil)
     }
 
     private func tile(_ service: WidgetService, size: CGFloat) -> some View {

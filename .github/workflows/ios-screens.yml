@@ -25,8 +25,16 @@ jobs:
           - { id: ipad13, device: "iPad Pro 13-inch" }
           - { id: ipad11, device: "iPad Pro 11-inch" }
           - { id: iphone, device: "iPhone 17 Pro" }
+          # The same walk with the app as it was before (the pull request's base), to compare.
+          - { id: iphone-before, device: "iPhone 17 Pro" }
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The app as it was before
+        if: matrix.id == 'iphone-before' && github.event_name == 'pull_request'
+        run: git checkout ${{ github.event.pull_request.base.sha }} -- ios/NoScroll ios/NoScrollCore ios/NoScroll.xcodeproj ios/Config
 
       - name: Pick and boot the Simulator
         env:
@@ -65,7 +73,7 @@ jobs:
           ls shots
 
       - name: The sign-in test (layout probe after the sign-in sheet) on an iPad
-        if: matrix.id != 'iphone'
+        if: startsWith(matrix.id, 'ipad')
         env:
           SIM_PREFIX: ${{ matrix.device }}
         run: bash .github/scripts/ios-gate-layout-test.sh build/Build/Products/Debug-iphonesimulator/NoScroll.app
@@ -77,6 +85,7 @@ jobs:
           path: |
             shots
             xcodebuild.log
+            fake-publik.log
           retention-days: 30
 
   # Before this change (the pull request's base): what an iPad showed.

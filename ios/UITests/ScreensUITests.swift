@@ -28,6 +28,12 @@ final class ScreensUITests: XCTestCase {
 
         let start = app.buttons["Take your life back"]
         XCTAssertTrue(start.waitForExistence(timeout: 120), "the sign-in did not finish")
+        // The system sign-in sheet can still be on top of the welcome screen for a moment.
+        let free = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: start)
+        if XCTWaiter().wait(for: [free], timeout: 90) != .completed {
+            save("sign-in-sheet-left-open")
+            XCTFail("the system sign-in sheet stayed over the welcome screen")
+        }
         shot("02-welcome")
         start.tap()
         let next = app.buttons["Look into the future"]

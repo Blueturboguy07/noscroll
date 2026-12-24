@@ -75,11 +75,12 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sign out of publik?"].waitForExistence(timeout: 20))
         sleep(1)
         save("11-sign-out-dialog-portrait")
-        // Close it: a tap outside the popover (iPad), the Cancel button (iPhone).
-        if isPad {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        // Close it: the Cancel button where iOS draws one, else a tap outside (iPad, and iOS 26).
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists {
+            cancel.tap()
         } else {
-            app.buttons["Cancel"].firstMatch.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         }
         sleep(1)
 

@@ -45,3 +45,13 @@ The app shows no price, no plan and no purchase link. The app calls no AI model.
 - The "Sign-in required" box is on, with the demo email and password.
 - The version is 0.1.8. The build number is the build that the upload workflow made
   (appstore-upload.yml: 100 + the run number, if no build number was given).
+
+## iPad (0.1.9)
+
+Text to add to the review notes in App Store Connect:
+
+> This version adds iPad. The app works in all four orientations and in Split View. Sign-in is the
+> same as on iPhone: the same demo account, inside the app. Each service opens in the app's own web
+> view with the site's mobile page. There is no purchase in the app.
+
+iPad screenshots (13-inch, 2064 x 2752): `docs/appstore/ipad-13/`.

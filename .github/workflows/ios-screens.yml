@@ -25,16 +25,8 @@ jobs:
           - { id: ipad13, device: "iPad Pro 13-inch" }
           - { id: ipad11, device: "iPad Pro 11-inch" }
           - { id: iphone, device: "iPhone 17 Pro" }
-          # The same walk with the app as it was before (the pull request's base), to compare.
-          - { id: iphone-before, device: "iPhone 17 Pro" }
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: The app as it was before
-        if: matrix.id == 'iphone-before' && github.event_name == 'pull_request'
-        run: git checkout ${{ github.event.pull_request.base.sha }} -- ios/NoScroll ios/NoScrollCore ios/NoScroll.xcodeproj ios/Config
 
       - name: Pick and boot the Simulator
         env:
@@ -87,37 +79,3 @@ jobs:
             xcodebuild.log
             fake-publik.log
           retention-days: 30
-
-  # Before this change (the pull request's base): what an iPad showed.
-  before:
-    if: github.event_name == 'pull_request'
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-      - name: Build the base and open it on an iPad
-        run: |
-          xcodebuild -project ios/NoScroll.xcodeproj -target NoScroll -configuration Debug \
-            -sdk iphonesimulator -arch arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
-            SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" -quiet build
-          APP=build/Debug-iphonesimulator/NoScroll.app
-          echo "UIDeviceFamily: $(plutil -extract UIDeviceFamily json -o - "$APP/Info.plist")"
-          UDID=$(xcrun simctl list devices available -j | python3 -I -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          for runtime in sorted(devices, reverse=True):
-              for d in devices[runtime]:
-                  if ".iOS-" in runtime and d["name"].startswith("iPad Pro 13-inch"):
-                      print(d["udid"]); sys.exit(0)
-          sys.exit(1)')
-          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "$APP"
-          SIMCTL_CHILD_DO_NOT_TRACK=1 xcrun simctl launch "$UDID" app.noscroll
-          sleep 45
-          xcrun simctl io "$UDID" screenshot before-ipad13.png
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screens-before
-          path: before-ipad13.png

@@ -156,6 +156,7 @@ for (sdk in listOf(26, 32, 33, 34, 35)) {
     val switches = pkgs.map { screen.serviceSwitch(it) }
     val main = MainActivity()
     val homeButton = main.button()
+    expect(homeButton.text == "Block the apps") { "sdk=$sdk first label: ${homeButton.text}" }
     fun verify(step: String) = with(screen) {
         val at = "sdk=$sdk on=${World.on} apps=${World.apps} $step"
         for (v in listOf(bannerText, bannerDetail, openSettingsButton, restrictedDetail, appInfoButton))

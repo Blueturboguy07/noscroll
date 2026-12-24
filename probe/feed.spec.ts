@@ -129,10 +129,13 @@ const settle = (page: Page) => page.evaluate(() => new Promise(r => requestAnima
 
 test('a list that shows a row of Reels before its first post still shows the posts', async ({ page }) => {
   await open(page);
-  await page.locator('main').evaluate((main, html) => { main.innerHTML = `<section>${html}</section>`; }, tray);
-  const list = await page.$('main > section');
+  // Keep the page's own reference to its list from the moment it is drawn, as a page does.
+  const list = await page.locator('main').evaluateHandle((main, html) => {
+    main.innerHTML = `<section>${html}</section>`;
+    return main.firstElementChild!;
+  }, tray);
   await settle(page);
-  await list!.evaluate(el => el.insertAdjacentHTML('beforeend', '<article>A</article><article>B</article>'));
+  await list.evaluate(el => el.insertAdjacentHTML('beforeend', '<article>A</article><article>B</article>'));
   await settle(page);
   await expect(page.locator('article:visible')).toHaveText(['A', 'B']);
 });
@@ -258,4 +261,31 @@ for (const login of [false, true]) {
 test('Block Feed removes home articles after the sweep', async ({ page }) => {
   await open(page, { 'instagram.feed': true });
   await expect(page.locator('article')).toHaveCount(0);
+});
+
+test('a very long scrolling session does not break the page\'s own edits', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page);
+  await page.evaluate(async html => {
+    const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const list = document.querySelector('main > section')!;
+    for (let batch = 0; batch < 30; batch++) {
+      list.insertAdjacentHTML('beforeend', html.repeat(1000));
+      await frame();
+    }
+    const post = document.createElement('article');
+    list.insertBefore(post, list.firstChild);
+    list.removeChild(post);
+  }, tray);
+  await expect(page.locator('article:visible')).toHaveText(['A', 'B']);
+});
+
+// AGENTS.md: the engine is inert on any page with a password field, whatever its address.
+test('a page with a password field is left alone, also after its address changes', async ({ page }) => {
+  await open(page, {}, true, bundle, form, '/');
+  await settle(page);
+  await page.evaluate(() => history.pushState({}, '', '/explore/'));
+  await page.waitForTimeout(1000);
+  expect(new URL(page.url()).pathname).toBe('/explore/');
+  await expect(page.locator('input[type=password]')).toBeVisible();
 });

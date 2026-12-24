@@ -11,6 +11,7 @@ file = project.main_group.new_file("UITests/ScreensUITests.swift")
 tests.source_build_phase.add_file_reference(file)
 tests.build_configurations.each do |c|
   c.build_settings.merge!(
+    "PRODUCT_NAME" => "NoScrollUITests",
     "PRODUCT_BUNDLE_IDENTIFIER" => "app.noscroll.uitests",
     "TEST_TARGET_NAME" => "NoScroll",
     "GENERATE_INFOPLIST_FILE" => "YES",

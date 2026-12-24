@@ -149,6 +149,10 @@ The engine MUST NOT hide, remove, restyle, or observe any node on an auth surfac
 Hard-coded in [`engine/src/authguard.ts`](engine/src/authguard.ts), not overridable by any rule
 bundle, and enforced by a CI test that fails the build.
 
+A page that is a sign-in page only because it has a password field (Facebook serves its login form at
+"/") is watched for one thing, the field going away, so that blocking starts after sign-in. Nothing on
+it is hidden, removed, restyled or read.
+
 Two reasons. A hiding rule that swallows Instagram's own security interstitial bricks login with
 no visible error. And Apple 5.1.1(vi) treats credential harvesting as *developer-program removal*
 — refusing to look at a login page at all is what keeps NoScroll provably clear of it.

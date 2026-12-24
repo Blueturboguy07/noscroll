@@ -9,12 +9,12 @@
  *   2. CSS first       — hide locked surfaces before first paint (no Reel flash)
  *   3. route rules     — rewrite/block, including SPA pushState navigation
  *   4. DOM sweep       — remove nodes for real
- *   5. observe         — repeat on every mutation, for content with no URL
+ *   5. observe         : decide again on every change: sign-in page or not, and what to remove
  */
 
 import { extendAuthAllowList, isAuthSurface, resetAuthAllowList } from './authguard.js';
 import { configureBridge, send } from './bridge.js';
-import { detach } from './detach.js';
+import { detach, stopWatchingBoxes } from './detach.js';
 import { clearSweeps, registerSweep, startObserver, stopObserver, sweepNow } from './observer.js';
 import { configureProbe, flush, record } from './probe.js';
 import { compile, installRouteHooks, matchesAny, onRouteChange, rewrite } from './routes.js';
@@ -40,6 +40,7 @@ let cfg: EngineConfig | null = null;
 let serviceName = '';
 let service: Service | null = null;
 let inert = false;
+let passwordField: Element | null = null;
 
 function matchesService(svc: Service): boolean {
   for (const pattern of svc.match) {
@@ -72,21 +73,30 @@ function isEnabled(name: string, s: Surface): boolean {
   return s.defaultEnabled ?? false;
 }
 
-/**
- * A photo post with music carries a link to "/reels/audio/...". That is a label on an ordinary post, not a Reel,
- * so it never decides that the box around it goes away.
- */
 const REEL_LINK = "a[href^='/reels/']";
+/** A photo post with music carries a link to "/reels/audio/...". That is a label on the post, not a Reel. */
 const REEL_LINK_NOT_MUSIC = "a[href^='/reels/']:not([href^='/reels/audio/'])";
+
+/** A rule that picks a box by what is inside it. */
+const isBox = (selector: string): boolean => selector.includes(':has(');
+const hasBoxRule = (s: Surface): number =>
+  Number(s.kind === 'dom-remove' && (s as DomRemoveSurface).selectors.some(isBox));
 
 /**
  * A rule for a box inside the feed never takes the posts with it. The rule for the row of Reels is
  * "section:has(a Reels link)", and on Instagram the feed is a section too, so the whole feed disappeared.
- * Only the Block Feed switches may remove posts.
+ * Only the Block Feed switches may remove posts. A post that links to a Reel is still a post, so such a
+ * link never takes a post, or a part of one.
  */
 function selectorsOf(name: string, rule: DomRemoveSurface): string[] {
   if (name === 'feed' || name === 'home-feed') return rule.selectors;
-  return rule.selectors.map((sel) => (sel.includes(':has(') ? `${sel.replace(REEL_LINK, REEL_LINK_NOT_MUSIC)}:not(:has(article))` : sel));
+  return rule.selectors
+    .filter((sel) => !(sel.startsWith('article:has(') && sel.includes(REEL_LINK)))
+    .map((sel) => {
+      if (!isBox(sel)) return sel;
+      const outsidePosts = sel.includes(REEL_LINK) ? ':not(article *)' : '';
+      return `${sel.replace(REEL_LINK, REEL_LINK_NOT_MUSIC)}:not(:has(article))${outsidePosts}`;
+    });
 }
 
 /* ------------------------------------------------------------------ CSS */
@@ -180,25 +190,38 @@ function isSignedOut(): boolean {
 
 /**
  * A page with a password field is a sign-in page, whatever its address: Facebook, for one, serves its
- * login form at "/" to a signed-out visitor. The engine goes inert there exactly as on an auth route,
- * and the shell shows its "paused" sign. Only the presence of the field is checked; nothing in it is read.
+ * login form at "/" to a signed-out visitor. Only the presence of the field is checked; nothing in it is
+ * read. The field counts for as long as it is on the page, so "show password" does not end the pause.
  */
-function hasPasswordField(): boolean {
+function hasSignInForm(): boolean {
   try {
-    return document.querySelector("input[type='password']") !== null;
+    passwordField = document.querySelector("input[type='password']") ?? passwordField;
   } catch {
     return false;
   }
+  return passwordField?.isConnected === true;
 }
 
-/** Stop everything at once: no CSS, no observer, no isolation. */
-function goInert(): void {
-  if (inert) return;
-  inert = true;
-  send({ type: 'auth-surface', active: true });
-  removeCss();
-  stopObserver();
-  disableIsolation();
+/**
+ * Pause on a sign-in page (no CSS, no removals, no isolation), block everywhere else. Called on every
+ * change of address and of the page, so the pause ends when the sign-in page does.
+ */
+function updatePause(): void {
+  const signInAddress = isAuthSurface(location);
+  const paused = signInAddress || hasSignInForm();
+  // A sign-in address ends only with a new address, which the route hooks see: nothing is watched there.
+  // Elsewhere the page is watched also while paused, because a form can go and leave the address as it was.
+  if (signInAddress) stopObserver();
+  else startObserver();
+  if (paused === inert) return;
+  inert = paused;
+  send({ type: 'auth-surface', active: paused });
+  if (paused) {
+    removeCss();
+    disableIsolation();
+  } else {
+    applyCss();
+  }
 }
 
 function rejustify(parent: Element | null): void {
@@ -210,16 +233,21 @@ function rejustify(parent: Element | null): void {
 }
 
 function sweepDom(): void {
-  if (!service || inert) return;
-  // A login form that appears after the page started (a single-page app, or a server page that
-  // renders it late) turns this page into a sign-in page: stop before anything is removed.
-  if (hasPasswordField()) {
-    goInert();
+  if (!service) return;
+  const wasPaused = inert;
+  // Before anything is removed: a login form that is drawn late makes this a sign-in page.
+  updatePause();
+  if (inert) return;
+  const path = location.pathname + location.search;
+  // The pause has just ended without a change of address, so the address rules have not run here.
+  if (wasPaused) {
+    handleRoute(path);
     return;
   }
-  const path = location.pathname + location.search;
 
-  for (const [name, s] of Object.entries(service.surfaces)) {
+  // Boxes go first: a link rule that cut the link out of a row of Reels would leave the row behind, empty.
+  const surfaces = Object.entries(service.surfaces).sort(([, a], [, b]) => hasBoxRule(b) - hasBoxRule(a));
+  for (const [name, s] of surfaces) {
     if (s.kind !== 'dom-remove') continue;
     if (!isEnabled(name, s)) continue;
     const rule = s as DomRemoveSurface;
@@ -241,7 +269,7 @@ function sweepDom(): void {
         if (rule.suppression === 'hide') {
           (n as HTMLElement).style.setProperty('display', 'none', 'important');
         } else {
-          detach(n);
+          detach(n, isBox(sel));
         }
         // Removing one nav icon otherwise misaligns the rest and leaves a dead
         // tap zone where the icon used to be.
@@ -260,19 +288,7 @@ function handleRoute(path: string): void {
 
   // Re-check on EVERY route change: an SPA can navigate from a feed into a
   // login challenge without a page load, and the engine must go inert.
-  const nowInert = isAuthSurface(location) || hasPasswordField();
-  if (nowInert !== inert) {
-    inert = nowInert;
-    send({ type: 'auth-surface', active: inert });
-    if (inert) {
-      removeCss();
-      stopObserver();
-      disableIsolation();
-      return;
-    }
-    applyCss();
-    startObserver();
-  }
+  updatePause();
   if (inert) return;
 
   // 1. rewrites: an address changes to another address
@@ -368,19 +384,15 @@ export function start(config: EngineConfig): boolean {
   registerSweep(sweepDom);
 
   inert = isAuthSurface(location);
+  installRouteHooks();
+  onRouteChange(handleRoute);
   if (inert) {
     // Nothing is injected, nothing is observed, nothing is read. See authguard.ts.
     send({ type: 'auth-surface', active: true });
-    installRouteHooks();
-    onRouteChange(handleRoute);
     return true;
   }
 
   applyCss();
-  startObserver();
-  installRouteHooks();
-  onRouteChange(handleRoute);
-
   handleRoute(location.pathname + location.search);
   send({ type: 'ready', bundleVersion: config.bundle.version, service: serviceName });
   return true;
@@ -391,6 +403,8 @@ export function stop(): void {
   disableIsolation();
   removeCss();
   clearSweeps();
+  stopWatchingBoxes();
+  passwordField = null;
   cfg = null;
   service = null;
   serviceName = '';

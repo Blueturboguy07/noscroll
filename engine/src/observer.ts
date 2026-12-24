@@ -54,14 +54,8 @@ export function startObserver(root: Node | null = document.documentElement): voi
     boot.observe(document, { childList: true, subtree: true });
     return;
   }
-  observer = new MutationObserver((records) => {
-    // Cheap filter: only sweep when nodes were actually added, or when an
-    // attribute we key selectors off changed.
-    for (const r of records) {
-      if (r.type === 'childList' && r.addedNodes.length > 0) return schedule();
-      if (r.type === 'attributes') return schedule();
-    }
-  });
+  // Removals count too: a sign-in form that goes away can leave a feed that is already drawn.
+  observer = new MutationObserver(schedule);
   observer.observe(root as Node, {
     childList: true,
     subtree: true,

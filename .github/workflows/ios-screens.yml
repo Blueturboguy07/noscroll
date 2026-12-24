@@ -55,6 +55,7 @@ jobs:
         run: |
           mkdir -p "$PWD/shots"
           python3 .github/scripts/fake-publik.py 8787 > fake-publik.log 2>&1 &
+          FAKE=$!; trap 'kill $FAKE 2>/dev/null || true' EXIT
           TEST_RUNNER_SHOTS_DIR="$PWD/shots" xcodebuild test \
             -project ios/NoScroll.xcodeproj -scheme NoScrollUITests -configuration Debug \
             -destination "id=$UDID" -parallel-testing-enabled NO \

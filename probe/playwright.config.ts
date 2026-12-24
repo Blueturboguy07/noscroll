@@ -11,6 +11,14 @@ export default defineConfig({
   reporter: [['list'], ['json', { outputFile: 'results.json' }]],
   use: {
     ...devices['iPhone 14'],
+    // PROBE_DEVICE=ipad: what the app's web view asks for on an iPad (mobile content mode).
+    ...(process.env.PROBE_DEVICE === 'ipad'
+      ? {
+          viewport: { width: 1024, height: 1300 },
+          userAgent:
+            'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+        }
+      : {}),
     locale: 'en-US',
     screenshot: 'only-on-failure',
   },

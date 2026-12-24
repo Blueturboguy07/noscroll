@@ -28,13 +28,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=8787
 
 UDID=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
+import json, os, sys
 devices = json.load(sys.stdin)["devices"]
 for runtime in sorted(devices, reverse=True):
     if ".iOS-" not in runtime:
         continue
     for d in devices[runtime]:
-        if d["name"].startswith("iPhone"):
+        if d["name"].startswith(os.environ.get("SIM_PREFIX", "iPhone")):
             print(d["udid"], d["name"])
             sys.exit(0)
 sys.exit(1)

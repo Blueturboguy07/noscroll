@@ -281,7 +281,7 @@ enum Publik {
                         signNote = nil
                         _ = await ui.signIn(embed)
                     } else {
-                        signNote = "publik did not send a sign-in link for this phone. Tap Sign in with publik to try again."
+                        signNote = "publik did not send a sign-in link for this \(Device.isPad ? "iPad" : "phone"). Tap Sign in with publik to try again."
                     }
                 }
                 continue

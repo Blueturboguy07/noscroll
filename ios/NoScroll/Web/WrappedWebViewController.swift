@@ -70,6 +70,12 @@ final class WrappedWebViewController: UIViewController {
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
 
+        // iPad: ask for the mobile page. By default an iPad web view asks for the desktop page, and
+        // there YouTube shows a Shorts entry that the rules (written for m.youtube.com) do not hide.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            cfg.defaultWebpagePreferences.preferredContentMode = .mobile
+        }
+
         // Apple 2.5.6: WKWebView only. We use the stock mobile user agent
         // unmodified — a custom UA is a fingerprint that raises the rate of
         // "suspicious login attempt" checkpoints against our users' accounts.

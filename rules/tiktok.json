@@ -46,6 +46,7 @@
         "feed-videos": {
           "kind": "dom-remove",
           "label": "Block the video feed",
+          "insidePosts": true,
           "selectors": [
             "[data-e2e='recommend-list-item-container']"
           ],

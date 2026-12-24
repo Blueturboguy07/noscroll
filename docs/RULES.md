@@ -29,6 +29,17 @@ untested. Write `:has(parent > child)` instead. Enforced by `engine/test/rulelin
 Content that arrives via background GraphQL with **no URL change** (Instagram's suggested posts)
 can only be handled by `dom-remove` with `"observe": true`. No quantity of route rules will help.
 
+## Posts
+
+A `dom-remove` rule does not remove or hide anything inside a post (`<article>` or `role="article"`),
+so a post keeps its links and labels. A switch that is about something inside posts says so:
+
+```jsonc
+"insidePosts": true
+```
+
+The Block Feed switches (`feed`, `home-feed`) take whole posts and need no mark.
+
 ## Probes
 
 Every rule should declare one:

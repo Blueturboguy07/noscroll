@@ -9,11 +9,13 @@ NoScroll removes Reels, Shorts, Explore and algorithmically suggested content â€
 parts you actually opened the app for: messages, the people you follow, and posting. When a
 friend sends you a reel you can watch *that* video. You just can't scroll to the next one.
 
-**A post stays whole.** Nothing inside a post is removed or hidden, whichever switches are on: a link
-to a Reel, a music label or a place name stays where it is. Opening it meets the same rules as typing
-its address: with Block Reels on, `/reels/` sends you back home, and a single Reel plays on its own, with
-no scrolling to the next one. Only the switches about posts themselves (Block Feed, suggested,
-sponsored and promoted posts) take posts away.
+**A post keeps its links.** A link to a Reel, a music label or a place name is not cut out of a post,
+and a post does not disappear because of what it links to. Opening such a link meets the same rules as
+typing its address: with Block Reels on, `/reels/` sends you back home, and a single Reel plays on its
+own, with no scrolling to the next one. A switch that is about something inside posts does act there:
+"Block the video feed" on Reddit takes the video players, and the media links, out of posts.
+"Hide sponsored posts" (off unless you turn it on) is the exception to the first sentence: it knows
+some ads by their tracking link.
 
 Eight services: **Instagram** and **YouTube** are probe-verified against the live sites;
 **X, TikTok, Facebook, LinkedIn, Snapchat** and **Reddit** ship as beta and are labelled so in

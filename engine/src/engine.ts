@@ -82,23 +82,22 @@ const isBox = (selector: string): boolean => selector.includes(':has(');
 const hasBoxRule = (s: Surface): number =>
   Number(s.kind === 'dom-remove' && (s as DomRemoveSurface).selectors.some(isBox));
 
-/** The switches that take away whole posts. Every other switch leaves a post as it is. */
-const TAKES_POSTS = new Set(['feed', 'home-feed', 'suggested-posts', 'sponsored', 'promoted']);
 /** Nothing inside a post is removed or hidden: its links and labels are part of it. */
 const OUTSIDE_POSTS = ":not(article *):not([role='article'] *)";
 
 /**
- * The feed is a box too: on Instagram it is a section, like the row of Reels, and the rule for the row is
- * "section:has(a Reels link)". So a rule for a box never takes the posts in it. A post that links to a
- * Reel is still a post, so such a link never takes a post either.
+ * A rule for a box inside the feed never takes the posts with it. The rule for the row of Reels is
+ * "section:has(a Reels link)", and on Instagram the feed is a section too, so the whole feed disappeared.
+ * Only the Block Feed switches may remove posts. A post that links to a Reel is still a post, so such a
+ * link never takes a post. A switch that is about something in posts says so in its rule (insidePosts).
  */
 function selectorsOf(name: string, rule: DomRemoveSurface): string[] {
-  if (TAKES_POSTS.has(name)) return rule.selectors;
+  if (name === 'feed' || name === 'home-feed') return rule.selectors;
   return rule.selectors
     .filter((sel) => !(sel.startsWith('article:has(') && sel.includes(REEL_LINK)))
     .map((sel) => {
       const own = isBox(sel) ? `${sel.replace(REEL_LINK, REEL_LINK_NOT_MUSIC)}:not(:has(article))` : sel;
-      return own + OUTSIDE_POSTS;
+      return rule.insidePosts ? own : own + OUTSIDE_POSTS;
     });
 }
 

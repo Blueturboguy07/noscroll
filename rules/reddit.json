@@ -46,6 +46,7 @@
         "video-feed": {
           "kind": "dom-remove",
           "label": "Block the video feed",
+          "insidePosts": true,
           "selectors": [
             "shreddit-player",
             "a[href*='/media?']"
@@ -59,6 +60,7 @@
         "promoted": {
           "kind": "dom-remove",
           "label": "Hide promoted posts",
+          "insidePosts": true,
           "selectors": [
             "shreddit-post[promoted]",
             "shreddit-ad-post"

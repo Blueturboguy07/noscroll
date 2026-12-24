@@ -24,6 +24,7 @@ struct ServiceSettingsView: View {
                     }
                 }
             }
+            .readableList()
             .navigationTitle("\(service.name) Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

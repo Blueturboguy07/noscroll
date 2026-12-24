@@ -126,6 +126,7 @@ struct LifeScreen: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
         }
+        .readableWidth(640)
         .background(Theme.paper)
         .task { await runBuildAnimation() }
     }

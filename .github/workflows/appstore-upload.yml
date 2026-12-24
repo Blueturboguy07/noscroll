@@ -331,7 +331,7 @@ jobs:
           ok "MinimumOSVersion $(pl "$INFO" MinimumOSVersion)"
           if pl "$INFO" UILaunchStoryboardName >/dev/null || pl "$INFO" UILaunchScreen >/dev/null; then ok "launch screen ($(pl "$INFO" UILaunchStoryboardName || echo UILaunchScreen))"; else bad "no launch screen (UILaunchStoryboardName or UILaunchScreen)"; fi
           FAM=$(plutil -extract UIDeviceFamily json -o - "$INFO" 2>/dev/null)
-          [ "$FAM" = "[1]" ] && ok "iPhone only (UIDeviceFamily [1])" || note "UIDeviceFamily $FAM"
+          [ "$FAM" = "[1,2]" ] && ok "iPhone and iPad (UIDeviceFamily [1,2])" || bad "UIDeviceFamily $FAM, not [1,2]"
           [ "$(pl "$INFO" DTPlatformName)" = "iphoneos" ] && ok "DTPlatformName iphoneos, SDK $(pl "$INFO" DTSDKName), Xcode $(pl "$INFO" DTXcode)" || bad "DTPlatformName is '$(pl "$INFO" DTPlatformName)'"
           for k in NSCameraUsageDescription NSMicrophoneUsageDescription NSPhotoLibraryUsageDescription NSPhotoLibraryAddUsageDescription NSHealthShareUsageDescription NSHealthUpdateUsageDescription NSSpeechRecognitionUsageDescription NSLocalNetworkUsageDescription NSFaceIDUsageDescription; do
             v=$(pl "$INFO" "$k") && note "$k = $v"

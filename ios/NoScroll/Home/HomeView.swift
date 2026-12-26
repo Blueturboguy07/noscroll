@@ -46,6 +46,7 @@ struct HomeView: View {
                     .padding(.bottom, 10)
             }
         }
+        .readableWidth()
         .background(Theme.paper.ignoresSafeArea())
         .fullScreenCover(item: $openService) { WebScreen(service: $0) }
         .sheet(item: $showSettingsFor) { ServiceSettingsView(service: $0) }

@@ -41,6 +41,12 @@ jobs:
         env:
           NOSCROLL_ENGINE: ios/NoScroll/Resources/noscroll.js
         run: pnpm --dir probe exec playwright test -g YouTube
+      - name: The same on an iPad (mobile content mode, as the app asks on iPad)
+        env:
+          NOSCROLL_ENGINE: ios/NoScroll/Resources/noscroll.js
+          PROBE_DEVICE: ipad
+          PLAYWRIGHT_JSON_OUTPUT_NAME: results-ipad.json
+        run: pnpm --dir probe exec playwright test -g YouTube
       - uses: actions/upload-artifact@v4
         if: always()
         with:

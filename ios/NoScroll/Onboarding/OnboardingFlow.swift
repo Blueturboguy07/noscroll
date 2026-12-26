@@ -78,6 +78,7 @@ struct OnboardingFlow: View {
                     onConfirm: { showAgeSheet = false; go(.life) },
                     onSkip: { showAgeSheet = false; go(.life) }
                 )
+                .readableWidth()
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -194,6 +195,7 @@ struct WidgetsScreen: View {
                 .padding(.top, 10)
         }
         .padding(.bottom, 18)
+        .readableWidth()
         .background(Theme.paper)
     }
 

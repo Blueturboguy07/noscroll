@@ -21,8 +21,8 @@ struct NoScrollApp: App {
 
 /// One stable root view for the whole app. The gate, the first-run onboarding and the tabs are content
 /// inside it: no window or root view controller swap, and no modal presentation for the onboarding, so
-/// each screen gets its safe area from the window. The gate hands over only after its in-app browser has
-/// closed completely (PublikGateModel.run()).
+/// each screen gets its safe area from the window. The gate hands over only after its sign-in sheet (the
+/// in-app web view of Sign in with publik) has closed completely (PublikGateModel.run()).
 struct AppRoot: View {
     @EnvironmentObject private var state: AppState
     @EnvironmentObject private var gate: PublikGateModel

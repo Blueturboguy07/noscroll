@@ -80,6 +80,7 @@ struct WelcomeScreen: View {
                 .padding(.top, 8)
             }
             .padding(.bottom, 18)
+            .readableWidth()
         }
         .task {
             withAnimation(.spring(response: 0.8, dampingFraction: 0.7)) { appear = true }
@@ -175,6 +176,7 @@ struct ScrollTimeScreen: View {
                 .padding(.horizontal, 20)
         }
         .padding(.bottom, 18)
+        .readableWidth()
         .background(Theme.paper)
     }
 }
@@ -200,7 +202,7 @@ struct AgeSheet: View {
                 .foregroundStyle(Theme.ink)
                 .padding(.top, 14)
 
-            Text("Used only to draw your life. Your age stays on this phone.")
+            Text("Used only to draw your life. Your age stays on this \(Device.isPad ? "iPad" : "phone").")
                 .font(Theme.body(16))
                 .foregroundStyle(Theme.inkSoft)
                 .multilineTextAlignment(.center)

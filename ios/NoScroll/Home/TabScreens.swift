@@ -31,6 +31,7 @@ struct AllSettingsTab: View {
                     }
                 }
             }
+            .readableList()
             .navigationTitle("What's blocked")
         }
     }
@@ -67,7 +68,7 @@ struct ProfileTab: View {
                 } header: {
                     Text("Privacy")
                 } footer: {
-                    Text("Blocking runs on this iPhone. \(AppState.appName) sends nothing about what you look at. Your logins for the services stay in \(AppState.appName) on this iPhone.")
+                    Text("Blocking runs on this \(Device.name). \(AppState.appName) sends nothing about what you look at. Your logins for the services stay in \(AppState.appName) on this \(Device.name).")
                 }
 
                 Section {
@@ -83,6 +84,7 @@ struct ProfileTab: View {
                     Text("\(AppState.appName) is free and open source under AGPL-3.0. It is not affiliated with any of the services it opens.")
                 }
             }
+            .readableList()
             .navigationTitle("Settings")
             .sheet(isPresented: $gate.signInSheet) {
                 PublikGateView(model: gate)
@@ -96,18 +98,14 @@ struct ProfileTab: View {
         .sheet(item: $webPage) { page in
             PublikBrowser(url: page.url).ignoresSafeArea()
         }
-        .confirmationDialog("Sign out of publik?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { gate.signOut() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(signOutMessage)
-        }
+        // iPhone: the dialog stays on the whole screen, as before. iPad: it is on the button (below).
+        .modifier(SignOutDialog(active: !Device.isPad, shown: $confirmSignOut, message: signOutMessage) { gate.signOut() })
         // Delete account, step 1: say what is deleted.
         .alert("Delete your publik account?", isPresented: $confirmDelete) {
             Button("Delete account", role: .destructive) { gate.deleteAccount() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes your publik account for all publik apps, not only for \(AppState.appName). First, \(AppState.appName) signs you out and deletes its publik data on this iPhone. Then the publik page opens. Confirm the deletion on that page.")
+            Text("This deletes your publik account for all publik apps, not only for \(AppState.appName). First, \(AppState.appName) signs you out and deletes its publik data on this \(Device.name). Then the publik page opens. Confirm the deletion on that page.")
         }
     }
 
@@ -129,6 +127,7 @@ struct ProfileTab: View {
                     Text("Signed in with publik")
                 }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
+                    .modifier(SignOutDialog(active: Device.isPad, shown: $confirmSignOut, message: signOutMessage) { gate.signOut() })
                 // Only with an account: usage counting and account deletion.
                 Toggle("Count app use", isOn: $gate.usageCounting)
                 Button("Delete account", role: .destructive) { confirmDelete = true }
@@ -163,7 +162,28 @@ struct ProfileTab: View {
         } header: {
             Text("Service accounts")
         } footer: {
-            Text("Sign out deletes the cookies and saved data of that service in \(AppState.appName) on this iPhone. Your account at the service stays.")
+            Text("Sign out deletes the cookies and saved data of that service in \(AppState.appName) on this \(Device.name). Your account at the service stays.")
+        }
+    }
+}
+
+/// "Sign out of publik?" on the view that `active` picks.
+private struct SignOutDialog: ViewModifier {
+    let active: Bool
+    @Binding var shown: Bool
+    let message: String
+    let signOut: () -> Void
+
+    func body(content: Content) -> some View {
+        if active {
+            content.confirmationDialog("Sign out of publik?", isPresented: $shown, titleVisibility: .visible) {
+                Button("Sign out", role: .destructive, action: signOut)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(message)
+            }
+        } else {
+            content
         }
     }
 }
@@ -179,8 +199,8 @@ struct HowBlockingWorksView: View {
             Section("You choose") {
                 Text("Each block has a switch. Find the switches in the Blocks tab, or tap the Settings card of a service on the home screen. Turn a switch off to see that part again.")
             }
-            Section("On your iPhone only") {
-                Text("All of this happens on your iPhone. \(AppState.appName) sends nothing about what you look at.")
+            Section("On your \(Device.name) only") {
+                Text("All of this happens on your \(Device.name). \(AppState.appName) sends nothing about what you look at.")
             }
             Section("Sign-in pages") {
                 Text("On a sign-in page, \(AppState.appName) stops. It does not hide, read or change anything on that page. A sign at the top of the screen says that \(AppState.appName) is paused. Blocking starts again after you sign in.")
@@ -194,6 +214,7 @@ struct HowBlockingWorksView: View {
                 }
             }
         }
+        .readableList()
         .navigationTitle("How blocking works")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -218,6 +239,7 @@ struct RuleDetailsView: View {
                 LabeledContent("Engine", value: "Version 1")
             }
         }
+        .readableList()
         .navigationTitle("Blocking rules")
         .navigationBarTitleDisplayMode(.inline)
     }

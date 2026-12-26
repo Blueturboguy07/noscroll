@@ -1,12 +1,9 @@
 package app.noscroll.publik
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -15,7 +12,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.browser.customtabs.CustomTabsIntent
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
@@ -24,8 +20,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * The UI of the publik gate (Publik.kt): one full-screen view that draws each Publik.Screen and
- * returns the button pressed. The sign-in page opens in a Custom Tab; when the person comes back
- * to the app, the gate checks at once.
+ * returns the button pressed. Sign in with publik runs INSIDE the app: signIn() shows publik's
+ * /embed/claim/<code> page in the app's own WebView (PublikSignInDialog). No browser and no Custom
+ * Tab opens.
  */
 class PublikGateView(private val activity: Activity) : PublikGateUI {
     private val paper = 0xFFF7EFE0.toInt()
@@ -83,14 +80,12 @@ class PublikGateView(private val activity: Activity) : PublikGateUI {
         }
     }
 
-    override fun open(url: String) {
-        activity.runOnUiThread {
-            val uri = Uri.parse(url)
-            try {
-                CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(activity, uri)
-            } catch (e: ActivityNotFoundException) {
-                try { activity.startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (x: ActivityNotFoundException) {}
-            }
+    /** Sign in with publik inside the app: "done" at /embed/done, "closed" when the person closes it. No browser opens. */
+    override suspend fun signIn(embedUrl: String): String = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { cont ->
+            val dialog = PublikSignInDialog(activity, embedUrl, Publik.origin) { result -> if (cont.isActive) cont.resume(result) }
+            cont.invokeOnCancellation { activity.runOnUiThread { dialog.dismissQuietly() } }
+            if (activity.isFinishing || activity.isDestroyed) cont.resume("closed") else dialog.show()
         }
     }
 

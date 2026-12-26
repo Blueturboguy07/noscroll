@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The visual language.
 ///
@@ -55,6 +56,39 @@ extension Color {
             blue: Double(hex & 0xFF) / 255,
             opacity: 1
         )
+    }
+}
+
+// MARK: - iPad
+
+/// iPad only. An iPhone (also a wide one in landscape) keeps its layout, so these look at the
+/// idiom and not at the size class.
+enum Device {
+    static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+    /// The word for the device in a sentence.
+    static let name = isPad ? "iPad" : "iPhone"
+}
+
+extension View {
+    /// iPad: the content keeps a readable width, in the middle. A narrower window (Split View,
+    /// Slide Over) is not changed. iPhone: no change.
+    @ViewBuilder
+    func readableWidth(_ width: CGFloat = 560) -> some View {
+        if Device.isPad {
+            frame(maxWidth: width).frame(maxWidth: .infinity)
+        } else {
+            self
+        }
+    }
+
+    /// `readableWidth` for a grouped List: the list's own background fills the sides.
+    @ViewBuilder
+    func readableList() -> some View {
+        if Device.isPad {
+            readableWidth(700).background(Color(.systemGroupedBackground))
+        } else {
+            self
+        }
     }
 }
 

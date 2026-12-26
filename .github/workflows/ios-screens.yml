@@ -1,0 +1,81 @@
+# Screens of the app on a 13-inch iPad, an 11-inch iPad and an iPhone (ios/UITests), in the
+# Simulator, against a fake publik. The screenshots are the artifacts screens-<device>.
+name: iOS screens
+
+on:
+  pull_request:
+    branches: [signin-gate, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  screens:
+    name: screens-${{ matrix.id }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: ipad13, device: "iPad Pro 13-inch" }
+          - { id: ipad11, device: "iPad Pro 11-inch" }
+          - { id: iphone, device: "iPhone 17 Pro" }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick and boot the Simulator
+        env:
+          WANT: ${{ matrix.device }}
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -I -c '
+          import json, os, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime in sorted(devices, reverse=True):
+              for d in devices[runtime]:
+                  if ".iOS-" in runtime and d["name"].startswith(os.environ["WANT"]):
+                      print(d["udid"]); sys.exit(0)
+          sys.exit("no simulator named " + os.environ["WANT"])')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
+
+      - name: Add the UI test target (on this runner only)
+        run: |
+          ruby -e 'require "xcodeproj"' || sudo gem install xcodeproj --no-document
+          ruby ios/UITests/add-target.rb
+
+      - name: Walk the screens (portrait and landscape)
+        run: |
+          mkdir -p "$PWD/shots"
+          python3 .github/scripts/fake-publik.py 8787 > fake-publik.log 2>&1 &
+          FAKE=$!; trap 'kill $FAKE 2>/dev/null || true' EXIT
+          TEST_RUNNER_SHOTS_DIR="$PWD/shots" xcodebuild test \
+            -project ios/NoScroll.xcodeproj -scheme NoScrollUITests -configuration Debug \
+            -destination "id=$UDID" -parallel-testing-enabled NO \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO > xcodebuild.log 2>&1 \
+            || { grep -E "error:|failed|Failing|XCTAssert" xcodebuild.log | tail -n 40; exit 1; }
+          grep -E "Test Case|TEST" xcodebuild.log | tail -n 5
+          ls shots
+
+      - name: The sign-in test (layout probe after the sign-in sheet) on an iPad
+        if: startsWith(matrix.id, 'ipad')
+        env:
+          SIM_PREFIX: ${{ matrix.device }}
+        run: bash .github/scripts/ios-gate-layout-test.sh build/Build/Products/Debug-iphonesimulator/NoScroll.app
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.id }}
+          path: |
+            shots
+            xcodebuild.log
+            fake-publik.log
+          retention-days: 30

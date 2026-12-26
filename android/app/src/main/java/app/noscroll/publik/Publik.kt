@@ -6,8 +6,10 @@
 //             and at start-up `Publik.resume(context)` starts usage counting only for a device that is signed in.
 // ensureSignedIn(context, ui):
 //   1. loads or provisions this device's publik key (POST /api/v1/installs);
-//   2. shows Sign in with publik until GET /api/v1/wallet says "claimed" (required mode: no other way past it);
-//   3. when USES_AI: asks once how the app pays for AI and stores the answer (setChoice changes it);
+//   2. shows Sign in with publik until GET /api/v1/wallet says "claimed" (required mode: no other way past it).
+//      The sign-in runs INSIDE the app: ui.signIn(embedUrl) shows publik's /embed/claim/<code> page in the app's own
+//      WebView (PublikSignInDialog). No browser and no Custom Tab opens: the gate has no way to open one;
+//   3. when USES_AI: uses the publik account for AI, with no pay screen (setChoice changes it);
 //   4. starts usage counting: app_opened now, active_session every 30 minutes (POST /api/v1/telemetry).
 package app.noscroll.publik
 
@@ -23,6 +25,7 @@ import app.noscroll.R
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -36,8 +39,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -46,10 +47,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** show(): draw the screen and return the button pressed. When the gate cancels the call (its poll saw the sign-in), close the screen. */
+/**
+ * show(): draw the screen and return the button pressed. When the gate cancels the call, close the screen.
+ * signIn(): show publik's sign-in page (`embedUrl`, a page under /embed/claim/) in a WebView inside the app. Return
+ * "done" when the view reaches a path that starts with /embed/done, and "closed" when the person closes it.
+ * There is no open(): the gate never opens a browser, a Custom Tab or another app.
+ */
 interface PublikGateUI {
     suspend fun show(screen: Publik.Screen): String?
-    fun open(url: String)
+    suspend fun signIn(embedUrl: String): String
 }
 
 object Publik {
@@ -71,33 +77,65 @@ object Publik {
     val privacyUrl: String get() = "$origin/in-app/privacy"
 
     /**
-     * Sign in: the claim_url from publik with `in_app=1` added. The other query items stay byte for byte; an old
-     * `in_app` item is replaced. publik redirects it to /in-app/claim/<code>, a bare page with no site links.
-     * null when the value is not an http(s) URL with a host.
+     * Sign in with publik inside the app: publik's /embed/claim/<code> page. publik's `embed_url` comes first; else its
+     * `claim_url` with the first "/claim/" made "/embed/claim/". null when neither gives a page under <origin>/embed/claim/
+     * (same scheme, host and port as publik), so the WebView never starts on any other page.
      */
-    fun inAppClaimUrl(claimUrl: String): String? {
-        val url = claimUrl.trim()
-        val rest = when {
-            url.startsWith("https://", ignoreCase = true) -> url.substring(8)
-            url.startsWith("http://", ignoreCase = true) -> url.substring(7)
-            else -> return null
-        }
-        if (rest.takeWhile { it != '/' && it != '?' && it != '#' }.isEmpty()) return null
-        val hashAt = url.indexOf('#')
-        val fragment = if (hashAt >= 0) url.substring(hashAt) else ""
-        val beforeHash = if (hashAt >= 0) url.substring(0, hashAt) else url
-        val q = beforeHash.indexOf('?')
-        val path = if (q >= 0) beforeHash.substring(0, q) else beforeHash
-        val items = (if (q >= 0) beforeHash.substring(q + 1) else "").split('&')
-            .filter { it.isNotEmpty() && it != "in_app" && !it.startsWith("in_app=") }
-        return path + "?" + (items + "in_app=1").joinToString("&") + fragment
+    fun embedClaimUrl(embedUrl: String?, claimUrl: String?, origin: String = this.origin): String? {
+        embedPage(embedUrl, origin)?.let { return it }
+        val claim = claimUrl?.trim() ?: return null
+        val at = claim.indexOf("/claim/")
+        if (at < 0) return null
+        return embedPage(claim.substring(0, at) + "/embed/claim/" + claim.substring(at + "/claim/".length), origin)
     }
+
+    private const val EMBED_CLAIM_PREFIX = "/embed/claim/"
+
+    private fun embedPage(value: String?, origin: String): String? {
+        val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (text.any { it.isWhitespace() || it == '\\' } || !isPublikPage(text, origin)) return null
+        val path = try { URI(text).path } catch (e: Exception) { null } ?: return null
+        if (!path.startsWith(EMBED_CLAIM_PREFIX) || path.length <= EMBED_CLAIM_PREFIX.length) return null
+        if (path.split('/').any { it == ".." }) return null
+        return text
+    }
+
+    /** True when `url` is a page of publik itself: the same scheme, host and port as `origin` (https://publikhq.com in a release build). */
+    fun isPublikPage(url: String, origin: String = this.origin): Boolean = try {
+        val u = URI(url.trim())
+        val o = URI(origin)
+        val scheme = u.scheme?.lowercase()
+        val standard = if (scheme == "https") 443 else 80
+        (scheme == "https" || scheme == "http") && scheme == o.scheme?.lowercase() &&
+            !u.host.isNullOrEmpty() && u.host.lowercase() == o.host?.lowercase() && u.rawUserInfo == null &&
+            (if (u.port == -1) standard else u.port) == (if (o.port == -1) standard else o.port)
+    } catch (e: Exception) {
+        false
+    }
+
+    /** The last page of the sign-in: a publik page whose path starts with /embed/done. The WebView closes there. */
+    fun isEmbedDone(url: String, origin: String = this.origin): Boolean =
+        isPublikPage(url, origin) && (try { URI(url.trim()).path } catch (e: Exception) { null })?.startsWith("/embed/done") == true
+
+    /**
+     * What the sign-in WebView may load. The page itself (the main frame): publik only. A frame inside the page: https,
+     * about:blank, about:srcdoc, or publik. Everything else is refused, and a refused link goes nowhere: the WebView never
+     * hands a link to an Intent, so no browser and no other app opens.
+     */
+    fun signInMayLoad(url: String, mainFrame: Boolean, origin: String = this.origin): Boolean {
+        if (isPublikPage(url, origin)) return true
+        if (mainFrame) return false
+        val text = url.trim().lowercase()
+        return text.startsWith("https://") || text == "about:blank" || text == "about:srcdoc"
+    }
+
     const val TAG = "publik"
     /** Ask for a tier, never a vendor model name. */
     val MODELS = mapOf("fast" to "publik-fast", "balanced" to "publik-balanced", "smart" to "publik-smart")
 
-    data class Credential(val key: String, val baseUrl: String, val installId: String, val claimUrl: String?, val choice: String?)
-    data class Wallet(val claimed: Boolean, val claimUrl: String?, val handle: String?, val planKind: String, val planLabel: String?, val balanceMicros: Long, val topUpUrl: String)
+    /** `embedUrl`: publik's sign-in page for this device inside the app (absent in a key file of an older build). */
+    data class Credential(val key: String, val baseUrl: String, val installId: String, val claimUrl: String?, val choice: String?, val embedUrl: String? = null)
+    data class Wallet(val claimed: Boolean, val claimUrl: String?, val handle: String?, val planKind: String, val planLabel: String?, val balanceMicros: Long, val topUpUrl: String, val embedUrl: String? = null)
     /** buttons: (action, label). */
     data class Screen(val id: String, val title: String, val body: String, val note: String?, val buttons: List<Pair<String, String>>)
     data class Gate(val key: String, val wallet: Wallet, val choice: String?)
@@ -183,7 +221,7 @@ object Publik {
         val o = JSONObject(credentialFile(context).readText())
         val key = o.str("key")
         if (key == null || !key.startsWith("pk_")) null
-        else Credential(key, o.str("base_url") ?: defaultBaseUrl, o.str("install_id") ?: "", o.str("claim_url"), o.str("choice"))
+        else Credential(key, o.str("base_url") ?: defaultBaseUrl, o.str("install_id") ?: "", o.str("claim_url"), o.str("choice"), o.str("embed_url"))
     } catch (e: Exception) {
         null
     }
@@ -194,6 +232,7 @@ object Publik {
         val text = if (c == null) "{}" else JSONObject().apply {
             put("key", c.key); put("base_url", c.baseUrl); put("install_id", c.installId)
             c.claimUrl?.let { put("claim_url", it) }
+            c.embedUrl?.let { put("embed_url", it) }
             c.choice?.let { put("choice", it) }
         }.toString()
         val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -257,7 +296,7 @@ object Publik {
             val error = body.optJSONObject("error")
             val key = body.str("key") ?: if (status == 200) prior?.key else null
             if ((status == 200 || status == 201) && key != null) {
-                val c = Credential(key, body.str("base_url") ?: defaultBaseUrl, body.str("install_id") ?: installId, body.str("claim_url"), prior?.choice)
+                val c = Credential(key, body.str("base_url") ?: defaultBaseUrl, body.str("install_id") ?: installId, body.str("claim_url"), prior?.choice, body.str("embed_url"))
                 write(context, c) // the key reaches disk before anything else sees it
                 return c
             }
@@ -278,7 +317,7 @@ object Publik {
             Wallet(
                 claimed = state == "claimed", claimUrl = b.str("claim_url"), handle = b.optJSONObject("account")?.str("handle"),
                 planKind = plan?.str("kind") ?: "none", planLabel = plan?.str("label"), balanceMicros = (b.opt("balance_micros") as? Number)?.toLong() ?: 0L,
-                topUpUrl = b.str("top_up_url") ?: "$origin/wallet",
+                topUpUrl = b.str("top_up_url") ?: "$origin/wallet", embedUrl = b.str("embed_url"),
             ),
             null,
         )
@@ -287,11 +326,11 @@ object Publik {
     /** The app's name in the gate's words (the app label; set by watchForeground). */
     @Volatile var appName: String = "This app"
 
-    /** The words of the gate. The same in every publik module, in the words for a phone: "Tap", "screen", "the publik page". */
+    /** The words of the gate. The same in every publik module, in the words for a phone: "Tap". The sign-in runs inside the app. */
     fun gateScreen(id: String, w: Wallet? = null, note: String? = null, message: String? = null): Screen {
         if (id == "unreachable") return Screen(id, "Sign in with publik", message ?: "publik is not reachable. Check your connection.", note, listOf("retry" to "Retry"))
         if (id == "sign_in") {
-            return Screen(id, "Sign in with publik", "$appName uses your publik account. Tap Sign in with publik and sign in on the publik page. Then come back here. $appName opens by itself.",
+            return Screen(id, "Sign in with publik", "This app uses your publik account. Tap Sign in with publik and sign in here. No browser opens.",
                 note, listOf("sign_in" to "Sign in with publik"))
         }
         val who = w?.handle?.let { "You are signed in as @$it." } ?: "You are signed in to publik."
@@ -305,44 +344,16 @@ object Publik {
     }
 
     /**
-     * Show a screen; with `until`, poll GET /wallet every 3 s for 10 minutes (PublikPoll). "done": the poll saw it; "timeout": it did not.
-     * The checks are on a fixed 3 s grid and each runs on its own, so a slow request never moves the next check, and the
-     * interval never grows. The poll checks only while the app is in the foreground; when the app comes back, it checks at once.
+     * Show a screen and return the button pressed ("retry" when the screen closed without a press). There is no poll:
+     * the sign-in runs in the app's own WebView, and the gate reads GET /wallet again when it closes.
      */
-    private suspend fun ask(ui: PublikGateUI, screen: Screen, key: String = "", until: ((Wallet) -> Boolean)? = null): String = coroutineScope {
-        val answers = Channel<String?>(Channel.UNLIMITED)
-        val jobs = mutableListOf<Job>()
-        jobs += launch { answers.send(ui.show(screen)) }
-        if (until != null) {
-            jobs += launch {
-                val seen = PublikPoll.run(intervalMs = 3_000, durationMs = 600_000, foreground = foreground) {
-                    val w = readWallet(key, timeoutMs = 8_000).second
-                    w != null && until(w)
-                }
-                answers.send(if (seen) "done" else "timeout")
-            }
-        }
-        var answer = "retry"
-        var waiting = jobs.size
-        while (waiting > 0) {
-            val result = answers.receive()
-            waiting--
-            if (result != null) { answer = result; break }
-        }
-        jobs.forEach { it.cancel() }
-        answer
-    }
+    private suspend fun ask(ui: PublikGateUI, screen: Screen): String = ui.show(screen) ?: "retry"
 
     /** The gate (see the top of the file). Returns once the person is signed in; `choice` is null when USES_AI is false. */
     suspend fun ensureSignedIn(context: Context, ui: PublikGateUI): Gate {
         val app = context.applicationContext
         selfTestIfAsked(app)
         var signNote: String? = null
-        var signPoll = true
-        var planNote: String? = null
-        var planPoll = false
-        val signedIn: (Wallet) -> Boolean = { it.claimed }
-        val hasPlan: (Wallet) -> Boolean = { it.planKind != "none" || it.balanceMicros > 0 }
         while (true) {
             val envKey = env("PUBLIK_API_KEY")
             val (c, read) = try {
@@ -359,33 +370,24 @@ object Publik {
             if (wallet == null) { ask(ui, gateScreen("unreachable", message = message)); continue }
             val w: Wallet = wallet
             if (!w.claimed) {
-                val a = ask(ui, gateScreen("sign_in", w, note = signNote), key = c.key, until = if (signPoll) signedIn else null)
+                val a = ask(ui, gateScreen("sign_in", w, note = signNote))
                 if (a == "sign_in") {
-                    // Only publik's bare in-app sign-in page; never a page with site links, prices or plans.
-                    val claim = (w.claimUrl ?: c.claimUrl)?.let { inAppClaimUrl(it) }
-                    if (claim != null) {
-                        ui.open(claim)
-                        signNote = "Waiting for you to sign in on the publik page."
-                        signPoll = true
+                    // Sign in with publik inside the app: only publik's /embed/claim/<code> page (embed_url, else claim_url
+                    // made /embed/claim/), in the app's own WebView. For an android install the page shows no plan and no
+                    // price. "done" (the page reached /embed/done) or "closed": read GET /wallet again.
+                    val embed = embedClaimUrl(w.embedUrl ?: c.embedUrl, w.claimUrl ?: c.claimUrl)
+                    if (embed != null) {
+                        signNote = null
+                        ui.signIn(embed)
                     } else {
-                        signNote = "publik sent no sign-in page. Tap Sign in with publik to try again."
+                        signNote = "publik did not send a sign-in link for this phone. Tap Sign in with publik to try again."
                     }
                 }
-                if (a == "timeout") { signNote = "No sign-in after 10 minutes. Tap Sign in with publik to try again."; signPoll = false }
                 continue
             }
             var choice = if (USES_AI) readCredential(app)?.choice else null
-            if (USES_AI && choice == null) {
-                if (hasPlan(w)) { planNote = null; planPoll = false } // the plan is there: Connect your plan
-                val a = ask(ui, gateScreen("choose", w, note = planNote), key = c.key, until = if (planPoll) hasPlan else null)
-                planNote = null
-                planPoll = false
-                if (a == "get_plan") { ui.open(w.topUpUrl); planNote = "Waiting for your plan. Finish on the publik page."; planPoll = true }
-                if (a == "timeout") planNote = "No plan after 10 minutes. Tap Get a plan to try again."
-                if (a != "connect" && a != "own_key") continue // "done": the plan is there; the next screen is Connect your plan
-                choice = if (a == "connect") "publik" else "own_key"
-                setChoice(app, choice)
-            }
+            // No pay screen on a phone (no plan and no price on any screen): publik is the choice.
+            if (USES_AI && choice == null) { choice = "publik"; setChoice(app, choice) }
             signedInThisProcess = true
             startTelemetry(app)
             return Gate(c.key, w, choice)

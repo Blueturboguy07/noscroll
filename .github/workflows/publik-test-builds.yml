@@ -63,7 +63,7 @@ jobs:
             echo "$2 = $v"
             [ "$v" = "$3" ] || { echo "::error::$2 is '$v', not '$3'."; exit 1; }
           }
-          expect "$APP/Info.plist" CFBundleShortVersionString 0.1.9
+          expect "$APP/Info.plist" CFBundleShortVersionString 0.1.10
           expect "$APP/Info.plist" CFBundleVersion 9
           # The app's own URL scheme: publik's page ends the Google and GitHub sign-in sheet at noscroll://publik-signin-done.
           expect "$APP/Info.plist" CFBundleURLTypes:0:CFBundleURLSchemes:0 noscroll
@@ -145,12 +145,15 @@ jobs:
 
       - name: A release build without the app token fails
         run: |
+          # The committed token is for source builds; take it away for this check (runner copy only).
+          rm publik-app-token.txt
           cd android
           if ./gradlew --no-daemon -q :app:preReleaseBuild > ../no-token.log 2>&1; then
             echo "::error::A release build without the publik app token did not fail."; exit 1
           fi
           grep -q "no publik app token" ../no-token.log || { tail -n 40 ../no-token.log; exit 1; }
           echo "OK: the release build failed with the expected error."
+          git checkout -- ../publik-app-token.txt
 
       - uses: actions/upload-artifact@v4
         with:

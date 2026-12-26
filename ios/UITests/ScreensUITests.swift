@@ -35,7 +35,8 @@ final class ScreensUITests: XCTestCase {
             XCTFail("the system sign-in sheet stayed over the welcome screen")
         }
         shot("02-welcome")
-        start.tap()
+        // The first button now opens the home screen, so walk the story through the second one.
+        app.buttons["See what scrolling costs you"].tap()
         let next = app.buttons["Look into the future"]
         XCTAssertTrue(next.waitForExistence(timeout: 20))
         shot("03-scroll-time")
@@ -50,9 +51,11 @@ final class ScreensUITests: XCTestCase {
         shot("05-life")
         back.tap()
         let later = app.buttons["Maybe later"]
-        XCTAssertTrue(later.waitForExistence(timeout: 20))
-        shot("06-widgets")
-        later.tap()
+        // The widget step shows only when the install has the widget.
+        if later.waitForExistence(timeout: 20) {
+            shot("06-widgets")
+            later.tap()
+        }
 
         let details = app.buttons["see details"]
         XCTAssertTrue(details.waitForExistence(timeout: 20), "no home screen")

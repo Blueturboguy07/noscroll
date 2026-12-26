@@ -119,6 +119,8 @@ jobs:
         env:
           MODE: ${{ matrix.mode }}
         run: |
+          # The committed token is for source builds; take it away for this check (runner copy only).
+          rm publik-app-token.txt
           if xcodebuild -project ios/NoScroll.xcodeproj -target NoScroll -configuration Release \
             -sdk iphonesimulator -arch arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -128,6 +130,7 @@ jobs:
           fi
           grep -q "Release build without a publik app token" no-token.log || { tail -n 40 no-token.log; exit 1; }
           echo "OK: the build failed with the expected error."
+          git checkout -- publik-app-token.txt
 
   android-debug-apk:
     runs-on: ubuntu-latest

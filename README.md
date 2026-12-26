@@ -9,6 +9,14 @@ NoScroll removes Reels, Shorts, Explore and algorithmically suggested content �
 parts you actually opened the app for: messages, the people you follow, and posting. When a
 friend sends you a reel you can watch *that* video. You just can't scroll to the next one.
 
+**A post keeps its links.** A link to a Reel, a music label or a place name is not cut out of a post,
+and a post does not disappear because of what it links to. Opening such a link meets the same rules as
+typing its address: with Block Reels on, `/reels/` sends you back home, and a single Reel plays on its
+own, with no scrolling to the next one. A switch that is about something inside posts does act there:
+"Block the video feed" on Reddit takes the video players, and the media links, out of posts.
+"Hide sponsored posts" (off unless you turn it on) is the exception to the first sentence: it knows
+some ads by their tracking link.
+
 Eight services: **Instagram** and **YouTube** are probe-verified against the live sites;
 **X, TikTok, Facebook, LinkedIn, Snapchat** and **Reddit** ship as beta and are labelled so in
 the app. The iOS App Store build (`APP_STORE_BUILD` in `ios/Config/App.xcconfig`) ships only Instagram,
@@ -49,10 +57,14 @@ The engine is byte-identical on both platforms. Everything platform-specific sta
 
 ### The app
 
-**iOS.** First run is a narrative, not a checklist: how much you scroll → how old you are →
+**iOS.** First run is one screen, and its first button opens the home screen. A second button,
+"See what scrolling costs you", shows the story: how much you scroll → how old you are →
 **your life in weeks**, with every band and the percentage derived from your two answers (at 18,
-scrolling 4.8h of a 5h daily surplus, that is 96% of your remaining free time). Then the
-permissions, then out.
+scrolling 4.8h of a 5h daily surplus, that is 96% of your remaining free time).
+
+Blocking works inside NoScroll only. It does not block the Instagram or YouTube apps: the home screen
+says so and offers two ways to close that gap (delete the app, or set a time limit for it in Screen
+Time). The app is built for iPhone; an iPad can install it and runs it in an iPhone-sized window.
 
 Home is one service at a time, with today's usage, that service's switches, and a five-tab shell —
 Sleep, everything-blocked, Home, Shield, You. A WidgetKit extension puts the same services on your
@@ -144,6 +156,10 @@ The engine MUST NOT hide, remove, restyle, or observe any node on an auth surfac
 
 Hard-coded in [`engine/src/authguard.ts`](engine/src/authguard.ts), not overridable by any rule
 bundle, and enforced by a CI test that fails the build.
+
+A page that is a sign-in page only because it has a password field (Facebook serves its login form at
+"/") is watched for one thing, the field going away, so that blocking starts after sign-in. Nothing on
+it is hidden, removed, restyled or read.
 
 Two reasons. A hiding rule that swallows Instagram's own security interstitial bricks login with
 no visible error. And Apple 5.1.1(vi) treats credential harvesting as *developer-program removal*

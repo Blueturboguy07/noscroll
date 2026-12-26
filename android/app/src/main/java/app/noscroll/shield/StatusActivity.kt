@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -53,6 +54,8 @@ class StatusActivity : Activity() {
     private lateinit var bannerText: TextView
     private lateinit var bannerDetail: TextView
     private lateinit var openSettingsButton: Button
+    private lateinit var restrictedDetail: TextView
+    private lateinit var appInfoButton: Button
     private lateinit var ruleWarning: TextView
     private lateinit var publikStatus: TextView
     private lateinit var signInButton: Button
@@ -77,6 +80,12 @@ class StatusActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
         })
 
+        root.addView(TextView(this).apply {
+            text = getString(R.string.status_inside)
+            textSize = 17f
+            setPadding(0, 32, 0, 0)
+        })
+
         bannerText = TextView(this).apply {
             textSize = 17f
             setPadding(0, 32, 0, 8)
@@ -96,6 +105,22 @@ class StatusActivity : Activity() {
             }
         }
         root.addView(openSettingsButton)
+
+        // Android 13 and later greys out the accessibility switch for an app installed from a
+        // downloaded file, and only App info can allow it. Without these words the person is stuck.
+        restrictedDetail = TextView(this).apply {
+            text = getString(R.string.status_restricted_detail)
+            textSize = 14f
+            setPadding(0, 24, 0, 16)
+        }
+        root.addView(restrictedDetail)
+        appInfoButton = Button(this).apply {
+            text = getString(R.string.status_open_app_info)
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+        }
+        root.addView(appInfoButton)
 
         root.addView(TextView(this).apply {
             text = getString(R.string.status_shielded_apps)
@@ -236,16 +261,26 @@ class StatusActivity : Activity() {
     private fun refresh() {
         val enabled = AccessibilityStatus.isForegroundMonitorEnabled(this)
         if (enabled) {
-            bannerText.text = getString(R.string.status_enabled)
-            bannerText.setTextColor(0xFF1B8A3F.toInt())
-            bannerDetail.text = ""
-            openSettingsButton.visibility = android.view.View.GONE
+            val instagram = settings.isShielded("com.instagram.android")
+            val youTube = settings.isShielded("com.google.android.youtube")
+            bannerText.text = when {
+                instagram && youTube -> getString(R.string.status_apps_on_two)
+                instagram -> getString(R.string.status_apps_on, getString(R.string.status_service_instagram))
+                youTube -> getString(R.string.status_apps_on, getString(R.string.status_service_youtube))
+                else -> getString(R.string.status_apps_none)
+            }
+            bannerText.setTextColor(if (instagram || youTube) 0xFF1B8A3F.toInt() else 0xFFB3261E.toInt())
         } else {
             bannerText.text = getString(R.string.status_disabled)
             bannerText.setTextColor(0xFFB3261E.toInt())
-            bannerDetail.text = getString(R.string.status_disabled_detail)
-            openSettingsButton.visibility = android.view.View.VISIBLE
         }
+        val steps = if (enabled) View.GONE else View.VISIBLE
+        bannerDetail.text = getString(R.string.status_disabled_detail)
+        bannerDetail.visibility = steps
+        openSettingsButton.visibility = steps
+        val restricted = if (enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) View.GONE else View.VISIBLE
+        restrictedDetail.visibility = restricted
+        appInfoButton.visibility = restricted
 
         val stale = RuleHealth.staleRules()
         if (stale.isEmpty()) {
@@ -272,6 +307,7 @@ class StatusActivity : Activity() {
                 val current = settings.shieldedPackages().toMutableSet()
                 if (checked) current += pkg else current -= pkg
                 settings.setShielded(current)
+                refresh()
             }
         })
         return row

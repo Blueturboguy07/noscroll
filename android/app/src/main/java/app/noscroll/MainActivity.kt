@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import app.noscroll.publik.Publik
 import app.noscroll.publik.PublikGateView
+import app.noscroll.shield.AccessibilityStatus
 import app.noscroll.shield.ShieldSettings
 import app.noscroll.shield.StatusActivity
 import app.noscroll.web.EngineInjector
@@ -45,6 +46,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cookieJar: SessionCookieJar
     private lateinit var settings: ShieldSettings
     private lateinit var switchServiceButton: Button
+    private var statusButton: Button? = null
 
     private var currentService = "instagram"
 
@@ -123,7 +125,8 @@ class MainActivity : AppCompatActivity() {
                 // which service is loaded.
                 addView(
                     Button(this@MainActivity).apply {
-                        text = getString(R.string.status_button)
+                        statusButton = this
+                        labelStatusButton()
                         setOnClickListener {
                             startActivity(Intent(this@MainActivity, StatusActivity::class.java))
                         }
@@ -158,6 +161,17 @@ class MainActivity : AppCompatActivity() {
     private fun homeUrl(service: String) = when (service) {
         "youtube" -> "https://m.youtube.com/"
         else -> "https://www.instagram.com/"
+    }
+
+    /** Until the apps themselves are blocked, the button says what it is for. */
+    private fun labelStatusButton() {
+        val on = AccessibilityStatus.isForegroundMonitorEnabled(this)
+        statusButton?.setText(if (on) R.string.status_button else R.string.status_block_apps_button)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        labelStatusButton()
     }
 
     override fun onPause() {

@@ -58,7 +58,7 @@ env:
   TEAM_ID: R5R3ZS54LV
   SIGNING: ${{ inputs.signing || 'manual' }}
   # App Store bundle ids: {"id in the repo": "id in App Store Connect"}.
-  STORE_IDS: '{"app.noscroll": "com.publikhq.noscroll", "app.noscroll.widget": "com.publikhq.noscroll.widget"}'
+  STORE_IDS: '{"$(APP_BUNDLE_ID)": "com.publikhq.noscroll", "$(APP_BUNDLE_ID).widget": "com.publikhq.noscroll.widget"}'
   # The App Store provisioning profile of each App Store bundle id (manual signing).
   STORE_PROFILES: '{"com.publikhq.noscroll": "publik NoScroll App Store", "com.publikhq.noscroll.widget": "publik NoScroll Widget App Store"}'
   MAIN_BUNDLE_ID: com.publikhq.noscroll

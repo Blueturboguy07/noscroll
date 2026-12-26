@@ -12,7 +12,9 @@ struct HomeView: View {
     @State private var selection: String = AppState.services[0].id
     @State private var openService: AppState.Service?
     @State private var showSettingsFor: AppState.Service?
-    @State private var showWidgetBanner = true
+    @State private var showWidgetBanner = AppState.hasWidget
+    /// The sentence under the count was tapped: how to stop the service's own app too.
+    @State private var showOwnAppSteps: AppState.Service?
     /// The banner was tapped: the widget steps are on screen.
     @State private var showWidgetSteps = false
 
@@ -48,6 +50,7 @@ struct HomeView: View {
         .background(Theme.paper.ignoresSafeArea())
         .fullScreenCover(item: $openService) { WebScreen(service: $0) }
         .sheet(item: $showSettingsFor) { ServiceSettingsView(service: $0) }
+        .sheet(item: $showOwnAppSteps) { OwnAppView(service: $0) }
         // The banner: the three steps to add a widget.
         .sheet(isPresented: $showWidgetSteps) {
             WidgetsScreen(onSetUp: { showWidgetSteps = false }, onLater: { showWidgetSteps = false },
@@ -171,8 +174,22 @@ struct HomeView: View {
                 .tapTarget()
             }
             .buttonStyle(.plain)
+            if let service = AppState.service(selection) {
+                Button { showOwnAppSteps = service } label: {
+                    HStack(spacing: 5) {
+                        Text("Works here, not in the \(service.name) app")
+                            .font(Theme.body(14))
+                        Image(systemName: "info.circle").font(.system(size: 13))
+                    }
+                    .foregroundStyle(Theme.inkSoft)
+                    .padding(.horizontal, 8)
+                    .tapTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows how to stop the \(service.name) app too")
+            }
         }
-        .padding(.bottom, 14)
+        .padding(.bottom, 6)
     }
 
     private var carousel: some View {
@@ -211,6 +228,44 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
+}
+
+/// What this app can and cannot do about the service's own app, in two choices.
+struct OwnAppView: View {
+    let service: AppState.Service
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("The \(service.name) app is not blocked")
+                .font(Theme.display(27))
+                .foregroundStyle(Theme.ink)
+            Text("\(AppState.homeScreenName) blocks inside itself only. To stop the other way in, choose one:")
+                .font(Theme.body(17))
+                .foregroundStyle(Theme.ink)
+            choice("trash", "Delete the \(service.name) app", "Your account stays. Use it here.")
+            choice("hourglass", "Or limit it", "In Settings, open Screen Time and set a time limit for it.")
+            Spacer(minLength: 0)
+            PrimaryButton(title: "Done") { dismiss() }
+        }
+        .padding(22)
+        .background(Theme.paper.ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+    }
+
+    private func choice(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(Theme.body(17, .semibold)).foregroundStyle(Theme.ink)
+                Text(detail).font(Theme.body(15)).foregroundStyle(Theme.inkSoft)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 }
 
 /// One service in the carousel.

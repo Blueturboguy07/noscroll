@@ -56,6 +56,11 @@ export interface SurfaceBase {
 export interface DomRemoveSurface extends SurfaceBase {
   kind: 'dom-remove';
   selectors: string[];
+  /**
+   * The switch is about something that sits inside a post (a video, or the post itself where the site wraps
+   * it in <article>). Without this, nothing inside a post is removed, whatever the selectors match.
+   */
+  insidePosts?: boolean;
   suppression?: Suppression;
   /**
    * Re-justify the parent flex container after removing a child. Removing one

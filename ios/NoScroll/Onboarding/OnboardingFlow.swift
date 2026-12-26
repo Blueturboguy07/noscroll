@@ -1,10 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// The first-run flow, in order:
+/// The first run is one screen: welcome, and its first button opens the home screen.
 ///
-///   welcome → how much do you scroll → how old are you → this is your life
-///   → widgets
+/// The second button shows the story, for a person who wants it:
+///
+///   how much do you scroll → how old are you → this is your life → widgets
+///   (widgets only when this install has them)
 ///
 /// Version 1 has no Screen Time step: the shield needs Apple's Family Controls
 /// entitlement, which this build does not have (docs/ENTITLEMENT.md). It also
@@ -43,7 +45,7 @@ struct OnboardingFlow: View {
 
             switch step {
             case .welcome:
-                WelcomeScreen { go(.scrollTime) }
+                WelcomeScreen(onStart: finish, onStory: { go(.scrollTime) })
                     .transition(.opacity)
 
             case .scrollTime:
@@ -57,7 +59,7 @@ struct OnboardingFlow: View {
             case .life:
                 LifeScreen(
                     life: LifeInWeeks(age: state.age, scrollHoursPerDay: state.scrollHoursPerDay),
-                    onContinue: { go(.widgets) },
+                    onContinue: { if AppState.hasWidget { go(.widgets) } else { finish() } },
                     onBack: { go(.scrollTime) }
                 )
                 .transition(.move(edge: .trailing).combined(with: .opacity))

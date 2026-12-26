@@ -13,11 +13,17 @@
 
     <string name="status_button">Status</string>
     <string name="switch_service_button">Switch to %1$s</string>
-    <string name="status_title">Blocking status</string>
-    <string name="status_enabled">Blocking is ON</string>
-    <string name="status_disabled">Blocking is OFF</string>
-    <string name="status_disabled_detail">publik NoScroll can\'t step in until its accessibility service (listed as NoScroll) is turned on in Android\'s settings. Nothing below will be enforced until you do this.</string>
+    <string name="status_title">What is blocked</string>
+    <string name="status_inside">Inside publik NoScroll, Reels and Shorts are blocked.</string>
+    <string name="status_apps_on">The %1$s app is set aside when you open it.</string>
+    <string name="status_apps_on_two">The Instagram and YouTube apps are set aside when you open them.</string>
+    <string name="status_apps_none">The Instagram and YouTube apps are not blocked: both switches below are off.</string>
+    <string name="status_disabled">The Instagram and YouTube apps are not blocked yet.</string>
+    <string name="status_disabled_detail">1. Open Accessibility Settings, tap NoScroll, turn it on.</string>
+    <string name="status_restricted_detail">2. If it is greyed out: tap it once, then open App info, tap the three dots, choose Allow restricted settings, and do step 1 again.</string>
     <string name="status_open_settings">Open Accessibility Settings</string>
+    <string name="status_open_app_info">Open App info</string>
+    <string name="status_block_apps_button">Block the apps</string>
     <string name="status_shielded_apps">Shielded apps</string>
     <string name="status_service_instagram">Instagram</string>
     <string name="status_service_youtube">YouTube</string>

@@ -5,6 +5,7 @@ import SwiftUI
 /// "Same apps. No algorithm."
 struct WelcomeScreen: View {
     let onStart: () -> Void
+    let onStory: () -> Void
 
     @State private var appear = false
 
@@ -68,6 +69,15 @@ struct WelcomeScreen: View {
                               tint: Theme.paperRaised, foreground: Theme.ink,
                               action: onStart)
                     .padding(.horizontal, 20)
+
+                Button(action: onStory) {
+                    Text("See what scrolling costs you")
+                        .font(Theme.body(17, .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .tapTarget(minWidth: 88)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 8)
             }
             .padding(.bottom, 18)
             .readableWidth()

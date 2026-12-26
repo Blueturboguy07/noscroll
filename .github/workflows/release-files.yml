@@ -1,0 +1,574 @@
+# Release files for publik NoScroll: one iPhone app file (.ipa) and one Android app file (.apk),
+# published together as one GitHub release. publikhq.com shows a download for a listing only
+# when its repository has a release with an app file.
+#
+# ONE COMMAND makes the next release (gh signed in with write access to this repository):
+#
+#   gh workflow run release-files.yml -R Blueturboguy07/noscroll -f ref=signin-gate
+#
+# What it does:
+#   1. source:  reads the commit of `ref` (default signin-gate, the App Store branch) and the iOS
+#               MARKETING_VERSION there. Tag v<version>, title "NoScroll <version>".
+#   2. ios:     the App Store build of appstore-upload.yml (Release, -sdk iphoneos, bundle ids
+#               com.publikhq.noscroll and com.publikhq.noscroll.widget, PUBLIK_GATE_MODE=required,
+#               PUBLIK_TEST_HOOKS=NO, the app token from PUBLIK_APP_TOKEN), with NO Apple certificate
+#               and NO profile: built with CODE_SIGNING_ALLOWED=NO, then each part gets an ad hoc
+#               signature (codesign --sign -), deepest first, and the app and each .appex carry their
+#               entitlements in it. Nothing goes to Apple. Publik's Iris app reads those entitlements,
+#               signs the app again with team R5R3ZS54LV and installs it on an iPhone.
+#   3. android: assembleRelease (unit tests first) with PUBLIK_APP_TOKEN, then zipalign and apksigner
+#               with the release key in the secrets ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD,
+#               ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Keep that key: an APK signed with another key
+#               cannot update an installed copy.
+#   4. publish: the release with NoScroll-<version>.ipa and NoScroll-<version>.apk, marked latest.
+#
+# Inputs:
+#   ref           branch, tag or commit to build (default signin-gate).
+#   build_number  iOS CFBundleVersion. Empty = the App Store rule of appstore-upload.yml: 100 + the run
+#                 number of the newest successful "App Store upload" run on the same commit; with no such
+#                 run, the project's CURRENT_PROJECT_VERSION.
+#   replace       true = delete and make again a release with the same tag, only when this workflow
+#                 made it (its notes carry the line "made-by: release-files.yml").
+#
+# Only workflow_dispatch, on purpose: ci.yml already runs on every push (tags too), and a tag push
+# starts a workflow only from the workflow files of the tagged commit (signin-gate does not have this
+# file). The release tag is made by the GitHub token, which starts no other workflow.
+# This workflow never calls App Store Connect, never pushes to a branch, and no step prints a secret.
+
+name: Release files
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build (signin-gate = the App Store branch)"
+        type: string
+        default: signin-gate
+      build_number:
+        description: "iOS CFBundleVersion (empty = 100 + the App Store upload run number on this commit, else the project value)"
+        type: string
+        default: ""
+      replace:
+        description: "Make again a release with the same tag that this workflow made before"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-files
+  cancel-in-progress: false
+
+env:
+  # A build machine is not a user (publikhq.com/skills/telemetry.md, section 6).
+  DO_NOT_TRACK: "1"
+  TEAM_ID: R5R3ZS54LV
+  # App Store bundle ids: {"id in the repo": "id in App Store Connect"} (the same as appstore-upload.yml).
+  STORE_IDS: '{"$(APP_BUNDLE_ID)": "com.publikhq.noscroll", "$(APP_BUNDLE_ID).widget": "com.publikhq.noscroll.widget"}'
+  MAIN_BUNDLE_ID: com.publikhq.noscroll
+
+jobs:
+  source:
+    name: Commit, version and tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      version: ${{ steps.v.outputs.version }}
+      build_number: ${{ steps.v.outputs.build_number }}
+      tag: ${{ steps.v.outputs.tag }}
+      replace_existing: ${{ steps.v.outputs.replace_existing }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - id: v
+        name: Read the commit, the version and the build number; check the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_BUILD: ${{ inputs.build_number }}
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          set -euo pipefail
+          SHA=$(git rev-parse HEAD)
+          P=ios/NoScroll.xcodeproj/project.pbxproj
+          V=$(sed -n 's/^[[:space:]]*MARKETING_VERSION = "\{0,1\}\([^";]*\)"\{0,1\};.*/\1/p' "$P" | sort -u)
+          PB=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION = "\{0,1\}\([^";]*\)"\{0,1\};.*/\1/p' "$P" | sort -u)
+          [[ "$V" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "::error::MARKETING_VERSION is not one plain version: '$V'"; exit 1; }
+
+          B="$INPUT_BUILD"; RULE="the input build_number"
+          if [ -z "$B" ]; then
+            N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/appstore-upload.yml/runs?head_sha=$SHA&status=success&per_page=100" \
+                  --jq '[.workflow_runs[].run_number] | max // empty' 2>/dev/null || true)
+            if [ -n "$N" ]; then
+              B=$((100 + N)); RULE="100 + run $N of App Store upload on this commit"
+            else
+              B="$PB"; RULE="the project's CURRENT_PROJECT_VERSION"
+            fi
+          fi
+          [[ "$B" =~ ^[0-9]+$ ]] || { echo "::error::The build number '$B' is not a whole number."; exit 1; }
+
+          TAG="v$V"
+          REPLACE_EXISTING=false
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/old-notes.txt" 2>/dev/null; then
+            if [ "$REPLACE" != "true" ]; then
+              echo "::error::The release $TAG exists. Run again with -f replace=true to make it again (only a release this workflow made)."; exit 1
+            fi
+            grep -q 'made-by: release-files.yml' "$RUNNER_TEMP/old-notes.txt" || { echo "::error::The release $TAG was not made by this workflow. It is not replaced."; exit 1; }
+            REPLACE_EXISTING=true
+          else
+            # No release: a tag with this name must not point at another commit (an annotated tag: its commit, ^{}).
+            git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}" > "$RUNNER_TEMP/tag.txt"
+            if [ -s "$RUNNER_TEMP/tag.txt" ]; then
+              TS=$(grep -F "refs/tags/$TAG^{}" "$RUNNER_TEMP/tag.txt" | cut -f1 || true)
+              [ -n "$TS" ] || TS=$(cut -f1 "$RUNNER_TEMP/tag.txt" | head -n 1)
+              [ "$TS" = "$SHA" ] || { echo "::error::The tag $TAG exists and points at $TS, not at $SHA. It is not moved."; exit 1; }
+              echo "The tag $TAG exists on this commit; the release uses it."
+            fi
+          fi
+
+          {
+            echo "sha=$SHA"; echo "version=$V"; echo "build_number=$B"; echo "tag=$TAG"; echo "replace_existing=$REPLACE_EXISTING"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### NoScroll $V"
+            echo "- ref: \`$INPUT_REF\`, commit \`$SHA\`"
+            echo "- iOS build number: $B ($RULE)"
+            echo "- tag: $TAG (replace an earlier release of this workflow: $REPLACE_EXISTING)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "commit $SHA, version $V, iOS build $B ($RULE), tag $TAG"
+
+  ios:
+    name: iPhone app file (.ipa, ad hoc signature)
+    needs: source
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      BUILD_NUMBER: ${{ needs.source.outputs.build_number }}
+    steps:
+      - name: Check the secret (name only, never a value)
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+        run: |
+          case "$PUBLIK_APP_TOKEN" in pat_*) echo "PUBLIK_APP_TOKEN is set." ;; *) echo "::error::PUBLIK_APP_TOKEN is empty or not a pat_ token."; exit 1 ;; esac
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+
+      # The same Xcode as the App Store build: the newest Xcode 26.x release (no beta).
+      - name: Select the newest Xcode 26
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -E '/Xcode_26(\.[0-9]+)*\.app$' | sort -V | tail -n 1 || true)
+          if [ -z "$X" ]; then
+            ls -d /Applications/Xcode*.app
+            echo "::error::This runner has no Xcode 26 release."; exit 1
+          fi
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+          echo "iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      # The runner's copy of the project only (never committed): the App Store bundle ids, as in
+      # appstore-upload.yml. No signing setting is changed: this build is not signed by Xcode.
+      - name: App Store bundle ids (runner copy of the project)
+        run: |
+          python3 - "ios/NoScroll.xcodeproj/project.pbxproj" <<'PY'
+          import json, os, re, sys
+          path = sys.argv[1]
+          ids = json.loads(os.environ["STORE_IDS"])
+          src = open(path, encoding="utf-8").read()
+          seen = {}
+          def fix(m):
+              head, body, tail = m.group(1), m.group(2), m.group(3)
+              b = re.search(r'^([ \t]*)PRODUCT_BUNDLE_IDENTIFIER = "?([^";]+)"?;[ \t]*$', body, re.M)
+              if not b or b.group(2) not in ids:
+                  return m.group(0)
+              new = ids[b.group(2)]
+              body = body[:b.start()] + f"{b.group(1)}PRODUCT_BUNDLE_IDENTIFIER = {new};" + body[b.end():]
+              seen[new] = seen.get(new, 0) + 1
+              return head + body + tail
+          out = re.sub(r'(buildSettings = \{\n)(.*?)(^[ \t]*\};)', fix, src, flags=re.S | re.M)
+          missing = [i for i in ids.values() if i not in seen]
+          if missing:
+              sys.exit(f"No build configuration with these ids: {missing}")
+          open(path, "w", encoding="utf-8").write(out)
+          for k, v in ids.items():
+              print(f"{k} -> {v} ({seen[v]} build configurations)")
+          PY
+
+      - name: Archive (Release, -sdk iphoneos, gate required, no test hooks, not signed)
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+        run: |
+          set -euo pipefail
+          xcodebuild archive -project ios/NoScroll.xcodeproj -scheme NoScroll -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/out/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            PUBLIK_GATE_MODE=required PUBLIK_TEST_HOOKS=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+          APP=$(ls -d "$RUNNER_TEMP/out/App.xcarchive/Products/Applications/"*.app | head -n 1)
+          test -s "$APP/publik-app-token.txt" || { echo "::error::The publik app token is not in the app."; exit 1; }
+          G=$(/usr/libexec/PlistBuddy -c 'Print :PublikGateMode' "$APP/Info.plist")
+          [ "$G" = required ] || { echo "::error::PublikGateMode is '$G'."; exit 1; }
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "Archived $(basename "$APP"): gate $G, app token in the app (not printed)."
+
+      # Each part's entitlements: the target's CODE_SIGN_ENTITLEMENTS file (as the App Store build
+      # resolves it), with $(AppIdentifierPrefix) and $(TeamIdentifierPrefix) replaced by "<team>.",
+      # plus application-identifier and com.apple.developer.team-identifier (what a signed build carries).
+      - name: Entitlements of each part
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ent"
+          python3 - "$APP" "$RUNNER_TEMP/ent" <<'PY'
+          import glob, json, os, plistlib, re, subprocess, sys
+          app, out = sys.argv[1], sys.argv[2]
+          team = os.environ["TEAM_ID"]
+          project = "ios/NoScroll.xcodeproj"
+          overrides = [f"DEVELOPMENT_TEAM={team}", "PUBLIK_GATE_MODE=required", "PUBLIK_TEST_HOOKS=NO"]
+          targets = json.loads(subprocess.run(["xcodebuild", "-list", "-json", "-project", project],
+                                              check=True, capture_output=True, text=True).stdout)["project"]["targets"]
+          by_id = {}
+          for target in targets:
+              shown = subprocess.run(["xcodebuild", "-project", project, "-target", target, "-configuration", "Release",
+                                      "-sdk", "iphoneos", "-showBuildSettings", "-json", *overrides],
+                                     capture_output=True, text=True)
+              if shown.returncode != 0:
+                  continue
+              for entry in json.loads(shown.stdout):
+                  settings = entry["buildSettings"]
+                  if settings.get("PRODUCT_BUNDLE_IDENTIFIER"):
+                      by_id[settings["PRODUCT_BUNDLE_IDENTIFIER"]] = (target, settings)
+          parts = sorted(glob.glob(os.path.join(app, "PlugIns", "*.appex")) + glob.glob(os.path.join(app, "Extensions", "*.appex")))
+          parts.append(app)  # the app last: deepest first
+          lines = []
+          for part in parts:
+              bundle_id = plistlib.load(open(os.path.join(part, "Info.plist"), "rb"))["CFBundleIdentifier"]
+              if bundle_id not in by_id:
+                  sys.exit(f"No target builds {bundle_id}.")
+              target, settings = by_id[bundle_id]
+              entitlements = {}
+              file = settings.get("CODE_SIGN_ENTITLEMENTS", "").strip()
+              if file:
+                  values = {"AppIdentifierPrefix": team + ".", "TeamIdentifierPrefix": team + ".", "DEVELOPMENT_TEAM": team,
+                            "PRODUCT_BUNDLE_IDENTIFIER": bundle_id, "CFBundleIdentifier": bundle_id}
+                  def value(match):
+                      name = match.group(1) or match.group(2)
+                      return values.get(name, settings.get(name, match.group(0)))
+                  text = open(os.path.join(settings["SRCROOT"], file), "rb").read().decode("utf-8")
+                  text = re.sub(r"\$\((\w+)\)|\$\{(\w+)\}", value, text)
+                  if "$(" in text or "${" in text:
+                      sys.exit(f"{file}: a build variable is left: {text}")
+                  entitlements = plistlib.loads(text.encode("utf-8"))
+              entitlements["application-identifier"] = f"{team}.{bundle_id}"
+              entitlements["com.apple.developer.team-identifier"] = team
+              path = os.path.join(out, bundle_id + ".plist")
+              plistlib.dump(entitlements, open(path, "wb"), fmt=plistlib.FMT_XML)
+              lines.append(f"{part}\t{path}\n")
+              print(f"{os.path.relpath(part, os.path.dirname(app))}: {bundle_id} (target {target}, "
+                    f"CODE_SIGN_ENTITLEMENTS '{file}'): {', '.join(sorted(entitlements))}")
+          open(os.path.join(out, "parts.tsv"), "w").writelines(lines)
+          PY
+
+      - name: Ad hoc signature on each part (deepest first)
+        run: |
+          set -euo pipefail
+          # Code inside the app with no bundle id of its own (frameworks, dylibs): no entitlements.
+          find "$APP" -depth \( -name '*.framework' -o -name '*.dylib' \) -print0 | while IFS= read -r -d '' X; do
+            codesign --force --sign - --timestamp=none "$X"
+            echo "signed ${X#$APP/}"
+          done
+          # Each .appex, then the app, with its entitlements.
+          while IFS=$'\t' read -r PART ENT; do
+            codesign --force --sign - --timestamp=none --generate-entitlement-der --entitlements "$ENT" "$PART"
+            echo "signed $(basename "$PART") with $(basename "$ENT")"
+          done < "$RUNNER_TEMP/ent/parts.tsv"
+
+      - name: Make the ipa (Payload/NoScroll.app)
+        run: |
+          set -euo pipefail
+          S="$RUNNER_TEMP/ipa-stage"
+          rm -rf "$S"; mkdir -p "$S/Payload"
+          ditto "$APP" "$S/Payload/$(basename "$APP")"
+          IPA="$RUNNER_TEMP/NoScroll-$VERSION.ipa"
+          (cd "$S" && zip -q -r -y -X "$IPA" Payload)
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          ls -l "$IPA"
+          shasum -a 256 "$IPA"
+
+      # The checks run on a fresh unzip of the ipa itself, not on the build folder.
+      - name: Check the ipa (bundle ids, versions, arm64 iOS device code, signatures, entitlements)
+        run: |
+          set -uo pipefail
+          W="$RUNNER_TEMP/ipa-check"
+          rm -rf "$W"; mkdir -p "$W"
+          unzip -q "$IPA" -d "$W"
+          n=$(ls -d "$W"/Payload/*.app | wc -l | tr -d ' ')
+          A=$(ls -d "$W"/Payload/*.app | head -n 1)
+          fail=0
+          bad() { echo "::error::ipa check: $*"; fail=1; }
+          ok() { echo "ok:   $*"; }
+          pl() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
+          [ "$n" = 1 ] && ok "one app in Payload: $(basename "$A")" || bad "$n apps in Payload"
+          [ -z "$(find "$W" -name '__MACOSX' -o -name '._*' | head -n 1)" ] && ok "no __MACOSX or ._ files" || bad "resource fork files in the ipa"
+          [ "$(pl "$A/Info.plist" DTPlatformName)" = iphoneos ] && ok "DTPlatformName iphoneos, SDK $(pl "$A/Info.plist" DTSDKName), Xcode $(pl "$A/Info.plist" DTXcode)" || bad "DTPlatformName is not iphoneos"
+          [ "$(pl "$A/Info.plist" PublikGateMode)" = required ] && ok "PublikGateMode required" || bad "PublikGateMode is not required"
+          [ "$(pl "$A/Info.plist" AppStoreBuild)" = YES ] && ok "AppStoreBuild YES" || bad "AppStoreBuild is not YES"
+          test -s "$A/publik-app-token.txt" && ok "publik app token in the app (not printed)" || bad "no publik app token"
+          codesign --verify --deep --strict "$A" && ok "codesign --verify --deep --strict $(basename "$A")" || bad "codesign verify failed"
+
+          # Every Mach-O file: arm64 only, built for iOS devices.
+          find "$A" -type f -print0 | while IFS= read -r -d '' f; do
+            case "$(head -c 4 "$f" | xxd -p)" in cffaedfe|cefaedfe|cafebabe|feedfacf) ;; *) continue ;; esac
+            a=$(lipo -archs "$f" 2>/dev/null)
+            p=$(vtool -show-build "$f" 2>/dev/null | awk '/platform/ {print $2; exit}')
+            echo "      ${f#$A/}: $a, platform $p"
+            [ "$a" = arm64 ] || echo "::error::${f#$A/}: architectures '$a'" >> "$W/macho-errors"
+            case "$p" in IOS) ;; *) echo "::error::${f#$A/}: platform '$p'" >> "$W/macho-errors" ;; esac
+          done
+          if [ -s "$W/macho-errors" ]; then cat "$W/macho-errors"; fail=1; else ok "Mach-O files: arm64, platform IOS"; fi
+
+          ID=$(pl "$A/Info.plist" CFBundleIdentifier)
+          {
+            echo "### NoScroll-$VERSION.ipa"
+            echo "| part | bundle id | version | build | entitlements in the ad hoc signature |"
+            echo "|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for X in "$A"/PlugIns/*.appex "$A"/Extensions/*.appex "$A"; do
+            [ -d "$X" ] || continue
+            nm=$(basename "$X")
+            xi=$(pl "$X/Info.plist" CFBundleIdentifier); xv=$(pl "$X/Info.plist" CFBundleShortVersionString); xb=$(pl "$X/Info.plist" CFBundleVersion)
+            echo "--- $nm: $xi $xv ($xb)"
+            if [ "$X" = "$A" ]; then
+              [ "$xi" = "$MAIN_BUNDLE_ID" ] && ok "$nm: id $xi" || bad "$nm: id '$xi', not '$MAIN_BUNDLE_ID'"
+            else
+              case "$xi" in "$ID".*) ok "$nm: id $xi" ;; *) bad "$nm: id '$xi' does not start with '$ID.'" ;; esac
+            fi
+            [ "$xv" = "$VERSION" ] && [ "$xb" = "$BUILD_NUMBER" ] && ok "$nm: version $xv ($xb)" || bad "$nm: version $xv ($xb), want $VERSION ($BUILD_NUMBER)"
+            codesign -dvv "$X" 2>&1 | grep -E '^(Identifier|Format|Signature|TeamIdentifier)=' | sed 's/^/      /'
+            codesign --verify --strict "$X" && ok "$nm: signature valid" || bad "$nm: signature not valid"
+            codesign -d --entitlements - --xml "$X" > "$W/ent.plist" 2>/dev/null
+            echo "      entitlements (codesign -d --entitlements -):"
+            plutil -p "$W/ent.plist" | sed 's/^/        /'
+            [ "$(pl "$W/ent.plist" application-identifier)" = "$TEAM_ID.$xi" ] && ok "$nm: application-identifier $TEAM_ID.$xi" || bad "$nm: application-identifier is not $TEAM_ID.$xi"
+            # The same read as Iris's signer (tools/linux-box/guest/agent.py, signature_entitlements):
+            # the XML entitlements blob (0xFADE7171) of the part's main executable.
+            exe="$X/$(pl "$X/Info.plist" CFBundleExecutable)"
+            keys=$(python3 - "$exe" <<'PY'
+          import plistlib, struct, sys
+          data = open(sys.argv[1], "rb").read()
+          offset = 0
+          if data[:4] == b"\xca\xfe\xba\xbe":
+              offset = struct.unpack(">I", data[16:20])[0]
+          if data[offset:offset + 4] != b"\xcf\xfa\xed\xfe":
+              sys.exit("not a 64-bit Mach-O")
+          count = struct.unpack_from("<I", data, offset + 16)[0]
+          position = offset + 32
+          for _ in range(count):
+              command, size = struct.unpack_from("<II", data, position)
+              if command == 0x1D:
+                  base = offset + struct.unpack_from("<II", data, position + 8)[0]
+                  magic, _, blobs = struct.unpack_from(">III", data, base)
+                  for index in range(blobs):
+                      _, at = struct.unpack_from(">II", data, base + 12 + index * 8)
+                      kind, length = struct.unpack_from(">II", data, base + at)
+                      if kind == 0xFADE7171:
+                          print(", ".join(sorted(plistlib.loads(data[base + at + 8: base + at + length]))))
+                          sys.exit(0)
+                  sys.exit("a signature with no entitlements blob")
+              position += size
+          sys.exit("no signature")
+          PY
+            ) && ok "$nm: Iris reads these entitlements: $keys" || bad "$nm: Iris cannot read entitlements from the signature"
+            echo "| $nm | $xi | $xv | $xb | $keys |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit $fail
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noscroll-ipa
+          path: ${{ env.IPA }}
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    name: Android app file (.apk, release key)
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+    outputs:
+      version_name: ${{ steps.check.outputs.version_name }}
+      version_code: ${{ steps.check.outputs.version_code }}
+    steps:
+      - name: Check the secrets (names only, never a value)
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for n in PUBLIK_APP_TOKEN ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do [ -n "${!n}" ] || missing="$missing $n"; done
+          [ -z "$missing" ] || { echo "::error::These repo secrets are empty:$missing"; exit 1; }
+          case "$PUBLIK_APP_TOKEN" in pat_*) ;; *) echo "::error::PUBLIK_APP_TOKEN is not a pat_ token."; exit 1 ;; esac
+          echo "The secrets are set."
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+
+      # The two apps must ship the same engine and the same rules (tools/sync-engine.mjs copies them;
+      # CI checks that the engine is the one built from engine/src).
+      - name: The APK ships the same engine and rules as the iPhone app
+        run: |
+          set -euo pipefail
+          cmp android/app/src/main/assets/noscroll.js ios/NoScroll/Resources/noscroll.js
+          for f in rules/*.json; do
+            n=$(basename "$f")
+            cmp "$f" "android/app/src/main/assets/rules/$n"
+            cmp "$f" "ios/NoScroll/Resources/Rules/$n"
+          done
+          echo "engine and $(ls rules/*.json | wc -l) rule files are the same in both apps."
+
+      # As publik-test-builds.yml and build-apk.yml: the unit tests, then the build (a release build
+      # fails without the publik app token).
+      - name: Build the release APK (unit tests first, gate required)
+        env:
+          PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
+          PUBLIK_GATE_MODE: required
+        run: cd android && ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      # The key goes to a temp file only and is deleted at once. apksigner reads the passwords from
+      # environment variables (env:NAME), never from the command line.
+      - name: Sign with the release key (zipalign, apksigner)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "BT=$BT" >> "$GITHUB_ENV"
+          echo "build-tools: $(basename "$BT")"
+          IN=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          echo "unsigned build: $IN"
+          KS="$RUNNER_TEMP/release-key.p12"
+          (umask 077; printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$KS")
+          "$BT/zipalign" -f -p 4 "$IN" "$RUNNER_TEMP/aligned.apk"
+          APK="$RUNNER_TEMP/NoScroll-$VERSION.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-type PKCS12 --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out "$APK" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$KS" "$RUNNER_TEMP/aligned.apk"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          ls -l "$APK"
+          sha256sum "$APK"
+
+      - id: check
+        name: Check the APK (apksigner verify, package, version, files)
+        run: |
+          set -euo pipefail
+          "$BT/zipalign" -c -p 4 "$APK" && echo "ok:   zipalign"
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/verify.txt"
+          grep -q '^Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/verify.txt"
+          B=$("$BT/aapt2" dump badging "$APK")
+          echo "$B" | grep -E "^(package|sdkVersion|targetSdkVersion|application-debuggable|application-label:)" || true
+          if echo "$B" | grep -q '^application-debuggable'; then echo "::error::The APK is debuggable."; exit 1; fi
+          PKG=$(echo "$B" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+          VC=$(echo "$B" | sed -n "s/^package: .* versionCode='\([^']*\)'.*/\1/p")
+          VN=$(echo "$B" | sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p")
+          unzip -l "$APK" | grep -E ' (AndroidManifest\.xml|classes[0-9]*\.dex|META-INF/[^/]*\.(RSA|SF|MF))$'
+          unzip -l "$APK" | grep -q ' AndroidManifest\.xml$'
+          unzip -l "$APK" | grep -q ' classes\.dex$'
+          echo "version_name=$VN" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VC" >> "$GITHUB_OUTPUT"
+          CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/verify.txt")
+          {
+            echo "### NoScroll-$VERSION.apk"
+            echo "- package $PKG, versionName $VN, versionCode $VC"
+            echo "- signer certificate SHA-256: \`$CERT\`"
+            echo "- $(grep -E '^Verified using v[0-9]' "$RUNNER_TEMP/verify.txt" | tr '\n' ';')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noscroll-apk
+          path: ${{ env.APK }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    needs: [source, ios, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.source.outputs.sha }}
+      VERSION: ${{ needs.source.outputs.version }}
+      BUILD_NUMBER: ${{ needs.source.outputs.build_number }}
+      TAG: ${{ needs.source.outputs.tag }}
+      REPLACE_EXISTING: ${{ needs.source.outputs.replace_existing }}
+      APK_VERSION_NAME: ${{ needs.android.outputs.version_name }}
+      APK_VERSION_CODE: ${{ needs.android.outputs.version_code }}
+      INPUT_REF: ${{ inputs.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          IPA="NoScroll-$VERSION.ipa"; APK="NoScroll-$VERSION.apk"
+          test -s "dist/$IPA" && test -s "dist/$APK"
+          cat > notes.md <<EOF
+          NoScroll $VERSION: the phone app files.
+
+          - \`$APK\` is the Android app (version $APK_VERSION_NAME, code $APK_VERSION_CODE). It installs on an Android phone. It is signed with the NoScroll release key.
+          - \`$IPA\` is the iPhone app (version $VERSION, build $BUILD_NUMBER). It does not install by itself. Publik's Iris app installs it from a Mac: open NoScroll in Iris and click "Install to mobile". Iris signs the app for your iPhone first.
+
+          Source: \`$INPUT_REF\` at commit $SHA.
+
+          SHA-256:
+          - \`$APK\`: \`$(sha256sum "dist/$APK" | cut -d' ' -f1)\`
+          - \`$IPA\`: \`$(sha256sum "dist/$IPA" | cut -d' ' -f1)\`
+
+          <!-- made-by: release-files.yml -->
+          EOF
+          cat notes.md
+
+      - name: Publish (tag on the built commit, marked latest)
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          if [ "$REPLACE_EXISTING" = true ]; then
+            gh release view "$TAG" -R "$R" --json body --jq .body | grep -q 'made-by: release-files.yml'
+            gh release delete "$TAG" -R "$R" --cleanup-tag --yes
+            echo "Deleted the earlier release $TAG (made by this workflow) and its tag."
+          fi
+          gh release create "$TAG" "dist/NoScroll-$VERSION.ipa" "dist/NoScroll-$VERSION.apk" -R "$R" \
+            --target "$SHA" --title "NoScroll $VERSION" --notes-file notes.md --latest
+          gh release view "$TAG" -R "$R" --json url,tagName,assets \
+            --jq '"\(.url) tag=\(.tagName)", (.assets[] | "  \(.name) \(.size) bytes")'
+          L=$(gh release list -R "$R" --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          [ "$L" = "$TAG" ] || { echo "::error::The latest release is '$L', not $TAG."; exit 1; }
+          echo "$TAG is the latest release."

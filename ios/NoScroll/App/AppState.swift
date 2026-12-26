@@ -35,6 +35,18 @@ final class AppState: ObservableObject {
     /// the app by the name iOS shows.
     static let homeScreenName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "NoScroll"
 
+    /// False when this install has no widget: some installers leave app extensions out. The app then
+    /// offers no widget steps.
+    static let hasWidget: Bool = {
+        guard let folder = Bundle.main.builtInPlugInsURL,
+              let parts = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        else { return false }
+        return parts.contains { part in
+            let point = (Bundle(url: part)?.object(forInfoDictionaryKey: "NSExtension") as? [String: Any])?["NSExtensionPointIdentifier"] as? String
+            return point == "com.apple.widgetkit-extension"
+        }
+    }()
+
     /// "publik NoScroll 0.1.5 (6)": the full name, the release version and the build number, for Settings.
     static let versionLine: String = {
         let info = Bundle.main.infoDictionary ?? [:]

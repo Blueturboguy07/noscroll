@@ -64,7 +64,7 @@ jobs:
             [ "$v" = "$3" ] || { echo "::error::$2 is '$v', not '$3'."; exit 1; }
           }
           expect "$APP/Info.plist" CFBundleShortVersionString 0.1.10
-          expect "$APP/Info.plist" CFBundleVersion 9
+          expect "$APP/Info.plist" CFBundleVersion 10
           # The app's own URL scheme: publik's page ends the Google and GitHub sign-in sheet at noscroll://publik-signin-done.
           expect "$APP/Info.plist" CFBundleURLTypes:0:CFBundleURLSchemes:0 noscroll
           expect "$APP/Info.plist" AppStoreBuild YES

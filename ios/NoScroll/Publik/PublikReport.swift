@@ -385,9 +385,9 @@ final class PublikReportSceneDelegate: NSObject, UIWindowSceneDelegate {
 
 // MARK: The views
 
-/// The round button. In a bar: `BugButton(size: 32)`.
+/// The round button. In a navigation bar or a toolbar: `BugButton(bar: true)`.
 struct BugButton: View {
-    var size: CGFloat = 36
+    var bar = false
     var ink = Theme.ink
     #if os(macOS)
     var surface = Color(.controlBackgroundColor)
@@ -397,11 +397,20 @@ struct BugButton: View {
     private let touch: CGFloat = 44
     #endif
 
+    /// The bars of iOS 26 and macOS 26 draw a round glass under each button. A second circle in it looks wrong.
+    private var circle: Double {
+        #if compiler(>=6.2)
+        if bar, #available(iOS 26, macOS 26, *) { return 0 }
+        #endif
+        return 1
+    }
+
     var body: some View {
+        let size: CGFloat = bar ? 32 : 36
         Button { PublikReport.present() } label: {
             Image(systemName: "ladybug").font(.system(size: 17)).foregroundColor(ink)
                 .frame(width: size, height: size)
-                .background(Circle().fill(surface)).overlay(Circle().strokeBorder(ink.opacity(0.15)))
+                .background(Circle().fill(surface).opacity(circle)).overlay(Circle().strokeBorder(ink.opacity(0.15 * circle)))
                 .frame(minWidth: touch, minHeight: touch).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel("Report a Bug")
@@ -453,7 +462,7 @@ extension View {
             Divider()
             footer
         }
-        .background(paper)
+        .background(paper).tint(.primary)
         .onAppear { draft.open() }
         .onDrop(of: [.image, .fileURL], isTargeted: nil) { PublikReport.add($0) }
         .accessibilityAction(.escape, close)
@@ -466,7 +475,7 @@ extension View {
         VStack(alignment: .leading, spacing: 8) {
             Text("What went wrong?").font(.headline)
             TextEditor(text: Binding(get: { draft.text }, set: { draft.text = PublikReport.cut($0, ReportDraft.most) }))
-                .font(.body).frame(height: 132).accessibilityLabel("What went wrong?")
+                .font(.body).noBackground().frame(height: 132).accessibilityLabel("What went wrong?")
                 .overlay(alignment: .topLeading) {
                     if draft.text.isEmpty {
                         Text("What did you do? What happened? What did you expect?").font(.body).foregroundColor(.secondary)
@@ -505,6 +514,7 @@ extension View {
             Text("Email (optional)").font(.headline).padding(.top, 12)
             TextField("Email (optional)", text: $draft.email, prompt: Text("We write to you when it is fixed").foregroundColor(.secondary))
                 .textFieldStyle(.plain).font(.body).disableAutocorrection(true).onSubmit { draft.send() }
+                .accessibilityLabel("Email (optional)") // with a prompt, iOS gives the screen reader only the prompt
                 #if !os(macOS)
                 .keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).submitLabel(.send)
                 #endif
@@ -541,6 +551,13 @@ extension View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+}
+
+private extension View {
+    /// The text editor has a background of its own. It shows as a second box when `field` has another color.
+    @ViewBuilder func noBackground() -> some View {
+        if #available(iOS 16, macOS 13, *) { scrollContentBackground(.hidden) } else { self }
     }
 }
 

@@ -26,7 +26,7 @@ struct WebScreen: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done") { dismiss() }
                     }
-                    ToolbarItem(placement: .topBarTrailing) { BugButton(size: 32) }
+                    ToolbarItem(placement: .topBarTrailing) { BugButton(bar: true) }
                 }
                 .alert("\(AppState.homeScreenName) is paused", isPresented: $showPausedInfo) {
                     Button("OK", role: .cancel) {}

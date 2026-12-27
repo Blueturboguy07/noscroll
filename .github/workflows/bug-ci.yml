@@ -11,7 +11,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - { os: macos-26, ios: iOS-26, one: "iPhone 17", ways: "report" }
+          - { os: macos-15, ios: iOS-18, one: "iPad (A16)", ways: "keys", two: "iPhone 16" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 80
     steps:
@@ -26,7 +26,7 @@ jobs:
       - run: bash ci-bug/run.sh test "${{ matrix.one }}" ${{ matrix.ios }} "${{ matrix.ways }}"
         timeout-minutes: 45
       - if: matrix.two && !cancelled()
-        run: bash ci-bug/run.sh test "${{ matrix.two }}" ${{ matrix.ios }} walk
+        run: bash ci-bug/run.sh test "${{ matrix.two }}" ${{ matrix.ios }} keys
         timeout-minutes: 25
       - uses: actions/upload-artifact@v4
         if: always()

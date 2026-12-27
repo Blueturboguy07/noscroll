@@ -46,6 +46,7 @@ for way in $4; do
     kept) xcrun simctl install "$phone" b/new/NoScroll.app; run testKc_linkWhileThePageIsOpen; run testKa_start; pkill -9 -x NoScroll; sleep 2; run testKb_icon
       xcrun simctl uninstall "$phone" app.noscroll; xcrun simctl install "$phone" b/old/NoScroll.app; run testUa_old; pkill -9 -x NoScroll; sleep 1; xcrun simctl install "$phone" b/new/NoScroll.app; run testKb_icon ;;
     report) xcrun simctl install "$phone" b/new/NoScroll.app; run test3Report ;;
+    keys) xcrun simctl install "$phone" b/new/NoScroll.app; run testKeys ;;
     walk) xcrun simctl install "$phone" b/new/NoScroll.app; run test2Walk test3Report ;;
     update) for t in testUb_iconIsTheFirstStart testUc_normalStartThenIcon; do
         xcrun simctl uninstall "$phone" app.noscroll || true; xcrun simctl install "$phone" b/old/NoScroll.app; run testUa_old

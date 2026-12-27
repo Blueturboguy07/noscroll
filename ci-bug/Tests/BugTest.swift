@@ -166,6 +166,25 @@ final class BugTest: XCTestCase {
         app.buttons["Open Instagram"].firstMatch.exists ? app.buttons["Open Instagram"].firstMatch.tap() : app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open '")).firstMatch.tap()
         check(app.webViews.firstMatch.waitForExistence(timeout: 20), "the app still opens a service after that"); shot("Kc-end")
     }
+    // MARK: hardware keyboard only, the word Sending..., and the names for the screen reader
+    func testKeys() throws {
+        home(); app.terminate(); start(["PUBLIK_REPORT_URL": "http://127.0.0.1:8791/api/report?slow"]); check(bug.waitForExistence(timeout: 60), "Home"); bug.tap(); _ = field.waitForExistence(timeout: 10); sleep(1)
+        if #available(iOS 17, *) {
+            var found: [String] = []
+            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .elementDetection, .trait]) { i in found.append("\(i.compactDescription) [\(i.element?.label ?? "?")] \(i.element?.frame ?? .zero)"); return true }
+            say("audit of the page: \(found)"); check(!found.contains { $0.contains("description") || $0.contains("label") }, "each control has a name")
+        }
+        say("names: \((app.buttons.allElementsBoundByIndex + app.textViews.allElementsBoundByIndex + app.textFields.allElementsBoundByIndex).map { $0.label })")
+        app.typeKey(.escape, modifierFlags: []); sleep(2); check(!field.exists, "Escape closes the page (no field has the focus)"); if field.exists { closePage("keys") }
+        bug.tap(); _ = field.waitForExistence(timeout: 10); field.tap(); field.typeText("Only keys, no finger."); sleep(1)
+        app.typeKey(.escape, modifierFlags: []); sleep(2); check(!field.exists, "Escape closes the page (the text has the focus)"); if field.exists { closePage("keys 2") }
+        bug.tap(); _ = field.waitForExistence(timeout: 10); check(field.value as? String == "Only keys, no finger.", "the text stays after Escape"); field.tap(); sleep(1)
+        app.typeKey(XCUIKeyboardKey.tab, modifierFlags: []); sleep(1); say("after Tab: text '\(field.value as? String ?? "")'"); shot("keys-after-tab")
+        app.typeKey(XCUIKeyboardKey.return, modifierFlags: .command); usleep(1_500_000)
+        check(app.buttons["Sending..."].exists && !app.buttons["Sending..."].isEnabled, "Command-Return sends: the button says Sending..."); shot("keys-sending")
+        check(app.staticTexts["Report sent"].waitForExistence(timeout: 20), "the report is sent with keys"); sleep(1)
+        app.typeKey(XCUIKeyboardKey.return, modifierFlags: []); sleep(2); check(!app.staticTexts["Report sent"].exists, "Return presses Done")
+    }
     // MARK: an update over 0.1.10
     func testUa_old() { post("http://127.0.0.1:8787/api/v1/installs/claim"); start(); pastWelcome(); check(!bug.exists, "the old app has no button"); shot("Ua-old"); XCUIDevice.shared.press(.home); sleep(4) } // the app stays in the background: the update then finds a kept session
     func testUb_iconIsTheFirstStart() { iconMenu("Ub-first-start-by-icon"); if field.exists { closePage("update, closed") } }

@@ -110,9 +110,14 @@ final class ScreensUITests: XCTestCase {
         // On Home it is left of the "Open ..." button, so look at the height only.
         XCTAssertLessThan(bug.frame.maxY, app.windows.firstMatch.frame.height / 4, "the bug button is not at the top on \(screen)")
         guard open else { return }
+        let page = app.textViews["What went wrong?"]
         bug.tap()
-        XCTAssertTrue(app.textViews["What went wrong?"].waitForExistence(timeout: 20), "the bug page does not open on \(screen)")
+        XCTAssertTrue(page.waitForExistence(timeout: 20), "the bug page does not open on \(screen)")
         save("07-report-a-bug")
+        // The Escape key of a hardware keyboard closes the page too.
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(page.waitForNonExistence(timeout: 10), "Escape does not close the bug page on \(screen)")
+        if !page.exists { bug.tap() }
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(bug.waitForExistence(timeout: 20))
         sleep(1)

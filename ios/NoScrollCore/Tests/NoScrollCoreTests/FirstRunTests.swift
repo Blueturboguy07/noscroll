@@ -156,6 +156,14 @@ final class FirstRunTests: XCTestCase {
         """)
     }
 
+    /// WidgetKit ends the widget extension on a formatted (interpolated) gallery name or description.
+    func testWidgetGalleryTextsAreNotFormatted() throws {
+        let widget = try source("NoScrollWidget/NoScrollWidget")
+        for call in [".configurationDisplayName(", ".description("] {
+            XCTAssertFalse(try between(widget, call, "\n").contains("\\("), "formatted text in \(call)")
+        }
+    }
+
     /// The home sentence names the selected service. The small widget's link, run through the app's own URL
     /// handling and the home screen's own opening code, opens that service inside NoScroll.
     func testCaptionAndSmallWidget() throws {

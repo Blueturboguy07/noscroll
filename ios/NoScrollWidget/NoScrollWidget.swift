@@ -134,8 +134,10 @@ struct NoScrollWidget: Widget {
         StaticConfiguration(kind: "app.noscroll.shortcuts", provider: Provider()) { entry in
             NoScrollWidgetView(entry: entry)
         }
-        .configurationDisplayName("\(widgetAppName) shortcuts")
-        .description("Open your apps through \(widgetAppName), straight from the home screen.")
+        // Plain Strings (+), not interpolation: WidgetKit ends the extension on a formatted text here, and
+        // then the widget gallery does not list the app.
+        .configurationDisplayName(widgetAppName + " shortcuts")
+        .description("Open your apps through " + widgetAppName + ", straight from the home screen.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

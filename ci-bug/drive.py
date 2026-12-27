@@ -53,4 +53,7 @@ if n:
 else: print("NOT FOUND the icon"); shot("7-noicon")
 for e in ("false", "true"):
     sh("am start -n app.noscroll/.AttachTest --ez edge " + e); time.sleep(3); shot("9-attach-edge-" + e); show("Report a Bug"); sh("input keyevent 4"); time.sleep(1)
+sh("am force-stop app.noscroll"); ctl("claimed=1"); launch(); time.sleep(12); shot("10-main"); show("Switch to"); show("Report a Bug"); show("Block the apps")
+tap("Switch to"); time.sleep(12); shot("11-youtube"); show("Switch to"); show("Report a Bug")
+tap("Block the apps"); time.sleep(2); shot("12-status"); show("What is blocked"); show("Report a Bug"); tap("Report a Bug"); show("Pages:"); sh("input keyevent 4"); time.sleep(2); show("What is blocked")
 print("crashes:", len(re.findall("FATAL EXCEPTION", sh("logcat -d -b crash"))))

@@ -33,7 +33,7 @@ struct AllSettingsTab: View {
             }
             .readableList()
             .navigationTitle("What's blocked")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { BugButton(size: 32) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { BugButton(bar: true) } }
             .onAppear { PublikReport.page("Blocks") }
         }
     }
@@ -88,7 +88,7 @@ struct ProfileTab: View {
             }
             .readableList()
             .navigationTitle("Settings")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { BugButton(size: 32) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { BugButton(bar: true) } }
             .onAppear { PublikReport.page("Settings") }
             .sheet(isPresented: $gate.signInSheet) {
                 PublikGateView(model: gate)

@@ -31,12 +31,14 @@ import PhotosUI
         if !text.isEmpty, list.last != text { list = (list + [text]).suffix(most) }
     }
 
-    /// Takes keys, names of files and folders, and the end of web addresses out of an error text.
+    /// Takes keys, names of files and folders, IP addresses, and the end of web addresses out of an error text.
     nonisolated static func clean(_ text: String) -> String {
         [("(?i)bearer\\s+\\S+|(?<![A-Za-z0-9])(?:pk_|pat_|pbt_|sk-)[\\w-]+", "[key]"),
          ("\\S+@\\S+\\.\\w+", "[mail]"),
          ("(https?://[^\\s?#\"”»]+)[?#][^\\s\"”»]*", "$1"),
          ("(?i)(?:\\bfile:/{1,3}|\\\\\\\\(?=\\w)|(?<![\\w/.])(?:(?:~|[a-z]:)[/\\\\]|/(?:Users|home|root|data|mnt|media|Volumes|private|var|tmp)/))(?:(?!: )[^\\n\"”»])*", "[path]"),
+         ("(?i)\\[?(?<![\\w:])(?=[a-f:]*\\d)(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){6})[0-9a-f:]*(?:[0-9a-f]|::)(?:\\.\\d+)*(?:%\\w+(?:\\.\\d+)?)?(?:\\](?::\\d+)?)?(?!\\w)", "[ip]"),
+         ("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\d)(?::\\d+)?", "[ip]"),
          ("“[^”\\n]*”|„[^“”\\n]*[“”]|«[^»\\n]*»", "“...”"),
          ("(?i)((?<!\\w)'|\")?(?:(?<=['\"])[^'\"\\n]*|[^\\s\"'`<>(]+)\\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|rtf|png|jpe?g|gif|webp|heic|svg|psd|mp3|wav|m4a|flac|midi?|mp4|mov|mkv|webm|zip|srt|epub)\\b", "$1[file]"),
          ("\\s+", " ")]
@@ -215,7 +217,7 @@ import PhotosUI
     // MARK: iPhone and iPad
 
     #else
-    private static weak var controller: UIViewController?
+    fileprivate static weak var controller: ReportPage?
     static let shortcutType = "publik.report-a-bug"
 
     private static var scene: UIWindowScene? {
@@ -238,7 +240,7 @@ import PhotosUI
             if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { present(tries: tries - 1) } }
             return
         }
-        let page = UIHostingController(rootView: ReportView())
+        let page = ReportPage(rootView: ReportView())
         page.modalPresentationStyle = top.traitCollection.userInterfaceIdiom == .pad ? .formSheet : .fullScreen
         page.overrideUserInterfaceStyle = top.traitCollection.userInterfaceStyle
         controller = page
@@ -318,9 +320,47 @@ private final class ReportWindow: NSWindow {
     }
 }
 #else
+/// UIKit presents the page, and there `.keyboardShortcut` of SwiftUI does nothing. So the page has the keys itself:
+/// Escape closes, Command-Return sends, Return presses Done. It gets them only while it, or a field in it, has the keyboard.
+private final class ReportPage: UIHostingController<ReportView> {
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        for end in [UITextView.textDidEndEditingNotification, UITextField.textDidEndEditingNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(takeKeyboard), name: end, object: nil)
+        }
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        takeKeyboard()
+    }
+
+    /// Takes the keyboard when no field has it. It waits one turn, because the next field gets the keyboard after the last one lost it.
+    @objc func takeKeyboard() {
+        DispatchQueue.main.async { [self] in
+            if presentedViewController == nil, !isBeingDismissed, focus(in: view) == nil { becomeFirstResponder() }
+        }
+    }
+    private func focus(in view: UIView) -> UIView? {
+        view.isFirstResponder ? view : view.subviews.lazy.compactMap { self.focus(in: $0) }.first
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        if (focus(in: view) as? UITextInput)?.markedTextRange != nil { return nil } // Japanese, Chinese: the keys belong to the word
+        var keys = [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(closePage)),
+                    UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendReport))]
+        if PublikReport.draft.state == .sent { keys.append(UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(closePage))) }
+        keys.forEach { $0.wantsPriorityOverSystemBehavior = true } // before the text field and the focus system
+        return keys
+    }
+    @objc private func closePage() { dismiss(animated: true) } // with the photo picker open, this closes only the picker
+    @objc private func sendReport() { PublikReport.draft.send() }
+}
+
 extension ReportTarget: PHPickerViewControllerDelegate {
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: true)
+        picker.dismiss(animated: true) { PublikReport.controller?.takeKeyboard() }
         PublikReport.add(results.map(\.itemProvider))
     }
 }

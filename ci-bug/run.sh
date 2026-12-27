@@ -14,12 +14,12 @@ if [ "$1" = build ]; then
   for f in "$A/NoScroll" "$A/PlugIns/NoScrollWidget.appex/NoScrollWidget"; do echo "LINK $f"; otool -L "$f" | grep -E "SwiftUI" || true; if otool -L "$f" | grep SwiftUICore; then echo "SWIFTUICORE LINE in $f"; exit 1; fi; done
   strings -a "$A/NoScroll" | grep -E "api/report|PUBLIK_REPORT_URL" | sed 's/^/STRING /' || true
   /usr/libexec/PlistBuddy -c "Print :UIApplicationShortcutItems" -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" "$A/Info.plist"
-  python3 ci-bug/log.py; app . new YES iphonesimulator; app old old YES iphonesimulator
-  for k in new old; do otool -L "b/$k/Release-iphonesimulator/NoScroll.app/NoScroll" | grep SwiftUI | sed "s/^/$k /"; tar -C "b/$k/Release-iphonesimulator" -cf "$k.tar" NoScroll.app; done
+  python3 ci-bug/log.py; app . new YES iphonesimulator
+  for k in new; do otool -L "b/$k/Release-iphonesimulator/NoScroll.app/NoScroll" | grep SwiftUI | sed "s/^/$k /"; tar -C "b/$k/Release-iphonesimulator" -cf "$k.tar" NoScroll.app; done
   exit
 fi
 type="$2"; ios="$3"; tag="${ios}-$(echo "$type" | tr -c 'A-Za-z0-9\n' '-' | tr -s -)"
-for k in new old; do mkdir -p "b/$k"; tar -C "b/$k" -xf "$k.tar"; done
+for k in new; do mkdir -p "b/$k"; tar -C "b/$k" -xf "$k.tar"; done
 grep -q "publikhq.com" /etc/hosts || echo "127.0.0.1 publikhq.com www.publikhq.com" | sudo tee -a /etc/hosts >/dev/null # never the real publik
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 r=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print([x["identifier"] for x in json.load(sys.stdin)["runtimes"] if sys.argv[1] in x["identifier"] and x["isAvailable"]][-1])' "$ios")
@@ -47,6 +47,7 @@ for way in $4; do
       xcrun simctl uninstall "$phone" app.noscroll; xcrun simctl install "$phone" b/old/NoScroll.app; run testUa_old; pkill -9 -x NoScroll; sleep 1; xcrun simctl install "$phone" b/new/NoScroll.app; run testKb_icon ;;
     report) xcrun simctl install "$phone" b/new/NoScroll.app; run test3Report ;;
     keys) xcrun simctl install "$phone" b/new/NoScroll.app; run testKeys ;;
+    touch) xcrun simctl install "$phone" b/new/NoScroll.app; run testTouch ;;
     walk) xcrun simctl install "$phone" b/new/NoScroll.app; run test2Walk test3Report ;;
     update) for t in testUb_iconIsTheFirstStart testUc_normalStartThenIcon; do
         xcrun simctl uninstall "$phone" app.noscroll || true; xcrun simctl install "$phone" b/old/NoScroll.app; run testUa_old

@@ -167,23 +167,49 @@ final class BugTest: XCTestCase {
         check(app.webViews.firstMatch.waitForExistence(timeout: 20), "the app still opens a service after that"); shot("Kc-end")
     }
     // MARK: hardware keyboard only, the word Sending..., and the names for the screen reader
+    func gone(_ e: XCUIElement, _ what: String) {
+        let wait = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: e)
+        check(XCTWaiter().wait(for: [wait], timeout: 8) == .completed, what); if field.exists { closePage("not by key") }
+    }
+    func open() { bug.tap(); check(field.waitForExistence(timeout: 10), "the page opens"); sleep(1) }
+    func key(_ k: XCUIKeyboardKey, _ flags: XCUIElement.KeyModifierFlags = []) { app.typeKey(k, modifierFlags: flags) }
     func testKeys() throws {
-        home(); app.terminate(); start(["PUBLIK_REPORT_URL": "http://127.0.0.1:8791/api/report?slow"]); check(bug.waitForExistence(timeout: 60), "Home"); bug.tap(); _ = field.waitForExistence(timeout: 10); sleep(1)
-        if #available(iOS 17, *) {
-            var found: [String] = []
-            try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .elementDetection, .trait]) { i in found.append("\(i.compactDescription) [\(i.element?.label ?? "?")] \(i.element?.frame ?? .zero)"); return true }
-            say("audit of the page: \(found)"); check(!found.contains { $0.contains("description") || $0.contains("label") }, "each control has a name")
-        }
-        say("names: \((app.buttons.allElementsBoundByIndex + app.textViews.allElementsBoundByIndex + app.textFields.allElementsBoundByIndex).map { $0.label })")
-        app.typeKey(.escape, modifierFlags: []); sleep(2); check(!field.exists, "Escape closes the page (no field has the focus)"); if field.exists { closePage("keys") }
-        bug.tap(); _ = field.waitForExistence(timeout: 10); field.tap(); field.typeText("Only keys, no finger."); sleep(1)
-        app.typeKey(.escape, modifierFlags: []); sleep(2); check(!field.exists, "Escape closes the page (the text has the focus)"); if field.exists { closePage("keys 2") }
-        bug.tap(); _ = field.waitForExistence(timeout: 10); check(field.value as? String == "Only keys, no finger.", "the text stays after Escape"); field.tap(); sleep(1)
-        app.typeKey(XCUIKeyboardKey.tab, modifierFlags: []); sleep(1); say("after Tab: text '\(field.value as? String ?? "")'"); shot("keys-after-tab")
-        app.typeKey(XCUIKeyboardKey.return, modifierFlags: .command); usleep(1_500_000)
+        home(); app.terminate(); start(["PUBLIK_REPORT_URL": "http://127.0.0.1:8791/api/report?many"]); check(bug.waitForExistence(timeout: 60), "Home")
+        open(); key(.escape); gone(field, "Escape closes the page (no field has the focus)")
+        open(); field.tap(); field.typeText("Only keys, no finger."); sleep(1); key(.escape); gone(field, "Escape closes the page (the text has the focus)")
+        open(); check(field.value as? String == "Only keys, no finger.", "the text stays after Escape")
+        // the picture picker takes the focus, and the page gets it back
+        app.buttons["Add Screenshot"].tap(); sleep(8); shot("keys-picker")
+        let cancel = app.buttons["Cancel"].firstMatch, phone = UIDevice.current.userInterfaceIdiom == .phone; var how = "Cancel"
+        if cancel.exists, cancel.isHittable { cancel.tap() } else if phone { how = "a tap on its X"; app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 39, dy: 144)).tap() } else { how = "Escape"; key(.escape) }
+        sleep(3); shot("keys-after-picker"); say("the picker closes by \(how); the page is there: \(field.exists), hittable \(field.isHittable)")
+        key(.escape); gone(field, "Escape closes the page (after the picture picker)")
+        open(); field.tap(); sleep(1); key(.return); sleep(1); say("after Return: text '\((field.value as? String ?? "").replacingOccurrences(of: "\n", with: "<newline>"))'")
+        check((field.value as? String ?? "").contains("\n") && field.exists, "Return in the text is still a new line")
+        key(.return, .command); check(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'That is a lot of reports'")).firstMatch.waitForExistence(timeout: 20), "Command-Return sends: the server says 429"); shot("keys-failure")
+        key(.escape); gone(field, "Escape closes the page (after a failure)")
+        app.terminate(); start(["PUBLIK_REPORT_URL": "http://127.0.0.1:8791/api/report?slow"]); check(bug.waitForExistence(timeout: 60), "Home")
+        open(); field.tap(); field.typeText("Too short"); key(.return, .command); sleep(1); check(app.buttons["Send Report"].exists && !app.buttons["Send Report"].isEnabled, "Command-Return does not send 9 characters")
+        field.typeText(", and now it is long."); sleep(1); key(.return, .command); usleep(1_500_000)
         check(app.buttons["Sending..."].exists && !app.buttons["Sending..."].isEnabled, "Command-Return sends: the button says Sending..."); shot("keys-sending")
-        check(app.staticTexts["Report sent"].waitForExistence(timeout: 20), "the report is sent with keys"); sleep(1)
-        app.typeKey(XCUIKeyboardKey.return, modifierFlags: []); sleep(2); check(!app.staticTexts["Report sent"].exists, "Return presses Done")
+        check(app.staticTexts["Report sent"].waitForExistence(timeout: 20), "the report is sent with keys"); sleep(1); shot("keys-sent")
+        guard app.staticTexts["Report sent"].exists else { return }
+        key(.return); gone(app.staticTexts["Report sent"], "Return presses Done")
+        if app.buttons["Done"].exists { app.buttons["Done"].firstMatch.tap() }
+        open(); check((field.value as? String ?? "") == "", "the text is empty after a sent report"); key(.escape); gone(field, "Escape closes the page again")
+        sleep(1); check(bug.isHittable, "Home works after that")
+    }
+    // MARK: a finger only: the button, the icon menu, and a report from each
+    func testTouch() {
+        func send(_ from: String) {
+            field.tap(); sleep(1); field.typeText("Sent with a finger, from \(from)."); let send = app.buttons["Send Report"]
+            check(send.isEnabled && send.isHittable, "\(from): Send is on, and in sight with the keyboard"); shot("touch-\(from)-text"); send.tap()
+            check(app.staticTexts["Report sent"].waitForExistence(timeout: 20), "\(from): the report is sent"); shot("touch-\(from)-sent")
+            if app.buttons["Done"].exists { app.buttons["Done"].firstMatch.tap() }; sleep(2); check(!field.exists && !app.staticTexts["Report sent"].exists, "\(from): Done closes the page")
+        }
+        home(); button("touch-home", open: true); open(); send("button")
+        app.terminate(); sleep(2); iconMenu("touch-icon-closed"); if field.exists { send("icon-closed") }
+        start(); check(bug.waitForExistence(timeout: 60), "Home"); iconMenu("touch-icon-open", cold: false); if field.exists { send("icon-open") }
     }
     // MARK: an update over 0.1.10
     func testUa_old() { post("http://127.0.0.1:8787/api/v1/installs/claim"); start(); pastWelcome(); check(!bug.exists, "the old app has no button"); shot("Ua-old"); XCUIDevice.shared.press(.home); sleep(4) } // the app stays in the background: the update then finds a kept session

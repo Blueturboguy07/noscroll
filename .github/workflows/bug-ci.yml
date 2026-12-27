@@ -5,29 +5,39 @@ on:
 permissions: { contents: read, actions: read }
 env: { DO_NOT_TRACK: "1" }
 jobs:
-  phone:
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include:
-          - { os: macos-15, ios: iOS-18, one: "iPad (A16)", ways: "keys", two: "iPhone 16" }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 80
+  ios26: # the build is in the same job, to use few Macs
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ci-bug/run.sh build
+        timeout-minutes: 30
+      - uses: actions/upload-artifact@v4
+        with: { name: apps, path: "*.tar", retention-days: 3 }
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install -q xcodegen
+      - run: bash ci-bug/run.sh test "iPad (A16)" iOS-26 "keys touch"
+        timeout-minutes: 30
+      - if: "!cancelled()"
+        run: bash ci-bug/run.sh test "iPhone 17" iOS-26 "keys touch"
+        timeout-minutes: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bug-iOS-26, path: out, retention-days: 3 }
+  ios18:
+    needs: ios26
+    if: "!cancelled()"
+    runs-on: macos-15
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: apps, run-id: "52095302542", github-token: "${{ github.token }}" }
+        with: { name: apps }
       - run: brew list xcodegen >/dev/null 2>&1 || brew install -q xcodegen
-      - if: matrix.get
-        run: |
-          xcrun simctl list runtimes | grep iOS # starts the simulator service
-          for i in 1 2 3; do xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.get }} | tail -2; xcrun simctl list runtimes | grep "iOS 17" && break; sleep 15; done
-      - run: bash ci-bug/run.sh test "${{ matrix.one }}" ${{ matrix.ios }} "${{ matrix.ways }}"
-        timeout-minutes: 45
-      - if: matrix.two && !cancelled()
-        run: bash ci-bug/run.sh test "${{ matrix.two }}" ${{ matrix.ios }} keys
-        timeout-minutes: 25
+      - run: bash ci-bug/run.sh test "iPad (A16)" iOS-18 "keys touch"
+        timeout-minutes: 30
+      - if: "!cancelled()"
+        run: bash ci-bug/run.sh test "iPhone 16" iOS-18 "keys touch"
+        timeout-minutes: 30
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "bug-${{ matrix.ios }}", path: out, retention-days: 3 }
+        with: { name: bug-iOS-18, path: out, retention-days: 3 }

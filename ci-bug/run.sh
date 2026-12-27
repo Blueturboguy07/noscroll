@@ -27,12 +27,12 @@ phone=$(xcrun simctl create "bug $tag" "$type" "$r"); echo "PHONE $type $r $phon
 xcrun simctl boot "$phone"; xcrun simctl bootstatus "$phone" -b >/dev/null
 for v in PUBLIK_API_BASE_URL=http://127.0.0.1:8787/api/v1 PUBLIK_APP_TOKEN=pat_ci_fake DO_NOT_TRACK=1 PUBLIK_REPORT_URL=http://127.0.0.1:8791/api/report; do xcrun simctl spawn "$phone" launchctl setenv "${v%%=*}" "${v#*=}"; done
 (cd ci-bug && xcodegen generate -q)
-xcodebuild build-for-testing -project ci-bug/Bug.xcodeproj -scheme BugTests -destination "id=$phone" -derivedDataPath b/test >"$out/build-test.log" 2>&1 || { grep -E "error:" "$out/build-test.log" | head; exit 1; }
+[ -d b/test ] || xcodebuild build-for-testing -project ci-bug/Bug.xcodeproj -scheme BugTests -destination "id=$phone" -derivedDataPath b/test >"$out/build-test.log" 2>&1 || { grep -E "error:" "$out/build-test.log" | head; exit 1; }
 xcrun simctl addmedia "$phone" docs/img/hero.jpg ci-bug/tall.png || true
 bad=0; pids=""
 servers() { [ -z "$pids" ] || { kill $pids 2>/dev/null || true; wait $pids 2>/dev/null || true; }; mkdir -p "$out/$tag-$way"; python3 .github/scripts/fake-publik.py 8787 >"$out/$tag-$way/fake.log" 2>&1 & pids=$!; node ci-bug/server.mjs "$out/$tag-$way" >"$out/$tag-$way/server.log" 2>&1 & pids="$pids $!"; sleep 3; }
 run() { # tests...
-  local only=(); for t in "$@"; do only+=("-only-testing:BugTests/BugTest/$t"); done
+  local only=() n; for n in "$@"; do only+=("-only-testing:BugTests/BugTest/$n"); done
   local s; s="$(date '+%Y-%m-%d %H:%M:%S')"
   TEST_RUNNER_WAY=$way TEST_RUNNER_SHOTS_DIR="$out/$tag-$way" xcodebuild test-without-building -project ci-bug/Bug.xcodeproj -scheme BugTests -destination "id=$phone" -derivedDataPath b/test -parallel-testing-enabled NO "${only[@]}" >>"$out/$tag-$way/test.log" 2>&1 || bad=1
   grep -hE "^BUG|error: -\[" "$out/$tag-$way/test.log" | cut -c1-420 | tail -n +"$((${seen:-0} + 1))" || true; seen=$(grep -hcE "^BUG|error: -\[" "$out/$tag-$way/test.log" || true)

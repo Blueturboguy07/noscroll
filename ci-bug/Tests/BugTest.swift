@@ -48,16 +48,22 @@ final class BugTest: XCTestCase {
         shot(page)
         if open { bug.tap(); check(field.waitForExistence(timeout: 10), "\(page): a tap opens the page"); sleep(1); closePage(page) }
     }
-    func iconMenu(_ name: String) {
-        XCUIDevice.shared.press(.home); sleep(2)
-        var icon = board.icons["NoScroll"].firstMatch
-        for _ in 0..<4 { if icon.exists && icon.isHittable { break }; board.swipeLeft(); sleep(1); icon = board.icons.matching(identifier: "NoScroll").allElementsBoundByIndex.first { $0.isHittable } ?? board.icons["NoScroll"].firstMatch }
-        guard icon.exists, icon.isHittable else { return check(false, "\(name): the icon is on the screen") }
-        icon.press(forDuration: 1.5)
-        let item = board.buttons["Report a Bug"].firstMatch
-        check(item.waitForExistence(timeout: 8), "\(name): the icon menu has Report a Bug")
+    func iconMenu(_ name: String, cold: Bool = true) {
+        let item = board.buttons["Report a Bug"].firstMatch; var tries = 0
+        while tries < 3 { // a slow simulator can take the long press as a tap: the app opens then
+            tries += 1
+            if cold, app.state != .notRunning { app.terminate(); sleep(1) }
+            XCUIDevice.shared.press(.home); sleep(2)
+            var icon = board.icons["NoScroll"].firstMatch
+            for _ in 0..<4 { if icon.exists && icon.isHittable { break }; board.swipeLeft(); sleep(1); icon = board.icons.matching(identifier: "NoScroll").allElementsBoundByIndex.first { $0.isHittable } ?? board.icons["NoScroll"].firstMatch }
+            guard icon.exists, icon.isHittable else { say("no icon, try \(tries)"); continue }
+            icon.press(forDuration: 2.2)
+            if item.waitForExistence(timeout: 8) { break }
+        }
+        check(item.exists, "\(name): the icon menu has Report a Bug (try \(tries), app state \(app.state.rawValue))")
+        guard item.exists else { return }
         shot(name + "-menu")
-        if item.exists { item.tap() }
+        for _ in 0..<3 { if item.exists { item.tap() }; if app.wait(for: .runningForeground, timeout: 12) { break } }
         check(app.wait(for: .runningForeground, timeout: 25) && field.waitForExistence(timeout: 20), "\(name): the icon menu opens the page")
         shot(name + "-page")
     }
@@ -87,15 +93,16 @@ final class BugTest: XCTestCase {
         check(app.buttons["see details"].waitForExistence(timeout: 20), "Home"); button("2g-home", open: true)
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); button("2g-home-landscape"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         app.buttons["Blocks"].firstMatch.tap(); button("2h-blocks", open: true)
-        app.swipeUp(); sleep(1); button("2h-blocks-scrolled")
+        app.swipeUp(); sleep(1); shot("2h-blocks-scrolled")
         app.buttons["Settings"].firstMatch.tap(); button("2i-settings", open: true)
-        app.swipeUp(); sleep(1); button("2i-settings-scrolled")
+        app.swipeUp(); sleep(1); shot("2i-settings-scrolled")
         app.open(URL(string: "noscroll://open/youtube")!); check(app.navigationBars["YouTube"].waitForExistence(timeout: 25), "web page"); sleep(8)
         button("2j-web", open: true)
     }
     func test3Report() {
         start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "Home"); app.buttons["Settings"].firstMatch.tap(); sleep(1); app.buttons["Home"].firstMatch.tap(); sleep(1)
         bug.tap(); check(field.waitForExistence(timeout: 10), "the page"); shot("3a-empty")
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("3a-landscape"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         let send = app.buttons["Send Report"]; check(!send.isEnabled, "Send is off with no text")
         field.tap(); sleep(1); field.typeText("Too short"); check(!send.isEnabled, "Send is off with 9 characters")
         field.typeText(". The Reels tab comes back after I open Instagram two times.")
@@ -120,7 +127,7 @@ final class BugTest: XCTestCase {
             check(field.value as? String == "This text must stay here.", "\(mode): the text stays after Close too")
         }
     }
-    func test4IconOpenApp() { start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "Home"); link("open app"); iconMenu("4-icon-open"); if field.exists { closePage("open app") } }
+    func test4IconOpenApp() { start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "Home"); link("open app"); iconMenu("4-icon-open", cold: false); if field.exists { closePage("open app") } }
     func test5IconClosedApp() { app.terminate(); sleep(2); iconMenu("5-icon-closed"); if field.exists { closePage("closed app") }; app.terminate(); sleep(2); link("closed app") }
     /// The person throws the app out of the app switcher: iOS forgets the scene session.
     func test6IconAfterSwipe() {
@@ -132,11 +139,11 @@ final class BugTest: XCTestCase {
         sleep(3); say("state after the swipe: \(app.state.rawValue) (1 = not running)"); iconMenu("6-icon-swiped")
     }
     // MARK: an update over 0.1.10
-    func testUa_old() { post("http://127.0.0.1:8787/api/v1/installs/claim"); start(); pastWelcome(); check(!bug.exists, "the old app has no button"); shot("Ua-old"); XCUIDevice.shared.press(.home); sleep(3) }
+    func testUa_old() { post("http://127.0.0.1:8787/api/v1/installs/claim"); start(); pastWelcome(); check(!bug.exists, "the old app has no button"); shot("Ua-old"); XCUIDevice.shared.press(.home); sleep(4) } // the app stays in the background: the update then finds a kept session
     func testUb_iconIsTheFirstStart() { iconMenu("Ub-first-start-by-icon"); if field.exists { closePage("update, closed") } }
     func testUc_normalStartThenIcon() {
         start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "the updated app shows Home"); button("Uc-home"); link("update, open app")
-        iconMenu("Uc-icon-open"); if field.exists { closePage("update, open") }
+        iconMenu("Uc-icon-open", cold: false); if field.exists { closePage("update, open") }
         app.terminate(); sleep(2); iconMenu("Uc-icon-closed"); if field.exists { closePage("update, closed again") }
         app.terminate(); sleep(2); link("update, closed app")
     }

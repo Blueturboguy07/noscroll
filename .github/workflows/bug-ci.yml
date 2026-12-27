@@ -27,11 +27,11 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - { os: macos-26, ios: iOS-26, one: "iPhone 17", ways: "fresh update", two: "iPhone SE (3rd generation)" }
           - { os: macos-15, ios: iOS-18, one: "iPhone SE (3rd generation)", ways: "fresh update" }
+          - { os: macos-26, ios: iOS-26, one: "iPhone 17", ways: "fresh update", two: "iPhone SE (3rd generation)" }
           - { os: macos-15, ios: iOS-17, get: "17.5", one: "iPhone 15", ways: "fresh update" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -40,8 +40,10 @@ jobs:
       - if: matrix.get
         run: xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.get }} | tail -2
       - run: bash ci-bug/run.sh test "${{ matrix.one }}" ${{ matrix.ios }} "${{ matrix.ways }}"
+        timeout-minutes: 45
       - if: matrix.two && !cancelled()
         run: bash ci-bug/run.sh test "${{ matrix.two }}" ${{ matrix.ios }} walk
+        timeout-minutes: 25
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "bug-${{ matrix.ios }}", path: out, retention-days: 3 }

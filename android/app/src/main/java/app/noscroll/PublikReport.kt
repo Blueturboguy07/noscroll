@@ -316,6 +316,8 @@ class ReportActivity : ComponentActivity() {
         send.isEnabled = writes && report.text.trim().length >= PublikReport.LEAST
         send.alpha = if (send.isEnabled) 1f else .45f
         what.isEnabled = writes; email.isEnabled = writes // what a person adds now would be lost
+        // Android 16 types into a field that is off but still has the focus, so the focus goes too
+        for (v in listOf(what, email)) { v.isFocusable = writes; v.isFocusableInTouchMode = writes }
         error.text = report.error
         error.visibility = if (report.error.isEmpty()) View.GONE else View.VISIBLE
         also.text = "Also sent:\n${report.details}" + if (report.key != null) "\n\nThe publik key of this app goes with it, so that we can answer to your publik account." else ""

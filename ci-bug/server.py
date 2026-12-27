@@ -21,7 +21,7 @@ class H(BaseHTTPRequestHandler):
                 if f:
                     q=os.path.join(OUT,f"{S['n']}-{f[1].decode()}"); open(q,"wb").write(b); say("  file",n,len(b),q)
                 else: say("  ",n,"=",repr(b.decode()))
-            if m=="slow": time.sleep(6)
+            if m=="slow": time.sleep(40)
             if m=="drop": s.connection.close(); return
             if m=="limit": return s.out(429,{"ok":False,"error":"Too many reports. Try again in an hour."})
             if m=="code": return s.out(400,{"ok":False,"error":"bad_request"})

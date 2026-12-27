@@ -27,6 +27,15 @@ jobs:
           sed -i 's#"https://publikhq.com"#"http://10.0.2.2:8787"#' $J/PublikReport.kt $J/publik/Publik.kt
           git diff --stat -- $J; ! grep -rn '"https://publikhq.com"' $J
           cd android && ./gradlew --no-daemon :app:assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk ../out/test.apk
+      - name: Before the fix (602b13d). The IP test must fail, and an old test APK
+        run: |
+          F=android/app/src/main/java/app/noscroll/PublikReport.kt
+          git fetch -q --depth 1 origin 602b13d2fbcf68a2a174719b163c6a7b52a14ef1
+          git checkout -q -- android; git show FETCH_HEAD:$F > $F
+          cd android
+          ./gradlew --no-daemon :app:testDebugUnitTest > ../old-test.log 2>&1 && echo "OLD: tests pass (wrong)" || grep -E "FAILED|tests completed" ../old-test.log
+          sed -i 's#"https://publikhq.com"#"http://10.0.2.2:8787"#' app/src/main/java/app/noscroll/PublikReport.kt app/src/main/java/app/noscroll/publik/Publik.kt
+          ./gradlew --no-daemon -q :app:assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk ../out/old.apk
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: out/*.apk, retention-days: 3, if-no-files-found: error }
 
@@ -34,7 +43,7 @@ jobs:
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { api: [26, 36] } }
+    strategy: { fail-fast: false, matrix: { api: [34, 36] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -50,7 +59,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: (python3 -I ci-bug/server.py 8787 > server.log 2>&1 &) ; sleep 2; mkdir -p out; python3 -I ci-bug/drive.py apk/test.apk out 2>&1 | tee out/drive.log; cp server.log out/; cp -r ci-bug/got out/got || true
+          script: (python3 -I ci-bug/server.py 8787 > server.log 2>&1 &) ; sleep 2; mkdir -p out; python3 -I ci-bug/drive.py apk/test.apk out 2>&1 | tee out/drive.log; for n in old test; do python3 -I ci-bug/sending.py apk/$n.apk out $n 2>&1 | tee -a out/sending.log; done; cp server.log out/; cp -r ci-bug/got out/got || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "phone-${{ matrix.api }}", path: out, retention-days: 3 }

@@ -9,7 +9,7 @@ http.createServer(async (req, res) => {
   const got = { n, method: req.method, path: req.url, auth: req.headers.authorization ?? null, cookie: req.headers.cookie ?? null, fields: [], bytes: body.length }
   let k = 0
   for (const [name, v] of form) { if (typeof v === 'string') got.fields.push([name, v]); else { const b = Buffer.from(await v.arrayBuffer()); fs.writeFileSync(`${dir}/got-${n}-${++k}.jpg`, b); got.fields.push([name, { name: v.name, type: v.type, size: b.length, jpeg: b[0] === 0xff && b[1] === 0xd8 }]) } }
-  fs.writeFileSync(`${dir}/got-${n}.json`, JSON.stringify(got, null, 1)); console.log('GOT', JSON.stringify(got))
+  fs.writeFileSync(`${dir}/got-${n}.json`, JSON.stringify(got, null, 1)); console.log(new Date().toISOString(), 'GOT', JSON.stringify(got))
   if (mode === 'slow') await new Promise(r => setTimeout(r, 7000))
   if (mode === 'many') return out(429, { ok: false, error: 'That is a lot of reports in a short time. Try again in a little while.' })
   out(200, { ok: true, statusPath: '/reports/test' })

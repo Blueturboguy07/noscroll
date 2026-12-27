@@ -19,7 +19,7 @@ if [ "$1" = build ]; then
   exit
 fi
 type="$2"; ios="$3"; tag="${ios}-$(echo "$type" | tr -c 'A-Za-z0-9\n' '-' | tr -s -)"
-for k in new; do mkdir -p "b/$k"; tar -C "b/$k" -xf "$k.tar"; done
+for k in new before; do if [ -f "$k.tar" ]; then mkdir -p "b/$k"; tar -C "b/$k" -xf "$k.tar"; fi; done
 grep -q "publikhq.com" /etc/hosts || echo "127.0.0.1 publikhq.com www.publikhq.com" | sudo tee -a /etc/hosts >/dev/null # never the real publik
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 r=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print([x["identifier"] for x in json.load(sys.stdin)["runtimes"] if sys.argv[1] in x["identifier"] and x["isAvailable"]][-1])' "$ios")
@@ -30,7 +30,7 @@ for v in PUBLIK_API_BASE_URL=http://127.0.0.1:8787/api/v1 PUBLIK_APP_TOKEN=pat_c
 [ -d b/test ] || xcodebuild build-for-testing -project ci-bug/Bug.xcodeproj -scheme BugTests -destination "id=$phone" -derivedDataPath b/test >"$out/build-test.log" 2>&1 || { grep -E "error:" "$out/build-test.log" | head; exit 1; }
 xcrun simctl addmedia "$phone" docs/img/hero.jpg ci-bug/tall.png || true
 bad=0; pids=""
-servers() { [ -z "$pids" ] || { kill $pids 2>/dev/null || true; wait $pids 2>/dev/null || true; }; mkdir -p "$out/$tag-$way"; python3 .github/scripts/fake-publik.py 8787 >"$out/$tag-$way/fake.log" 2>&1 & pids=$!; node ci-bug/server.mjs "$out/$tag-$way" >"$out/$tag-$way/server.log" 2>&1 & pids="$pids $!"; sleep 3; }
+servers() { [ -z "$pids" ] || { kill $pids 2>/dev/null || true; wait $pids 2>/dev/null || true; }; mkdir -p "$out/$tag-$way"; python3 .github/scripts/fake-publik.py 8787 >"$out/$tag-$way/fake.log" 2>&1 & pids=$!; node ci-bug/server.mjs "$out/$tag-$way" >"$out/$tag-$way/server.log" 2>&1 & pids="$pids $!"; sleep 3; curl -s -m 60 -F appSlug=warm-up http://127.0.0.1:8791/api/report || true; echo; }
 run() { # tests...
   local only=() n; for n in "$@"; do only+=("-only-testing:BugTests/BugTest/$n"); done
   local s; s="$(date '+%Y-%m-%d %H:%M:%S')"
@@ -47,6 +47,7 @@ for way in $4; do
       xcrun simctl uninstall "$phone" app.noscroll; xcrun simctl install "$phone" b/old/NoScroll.app; run testUa_old; pkill -9 -x NoScroll; sleep 1; xcrun simctl install "$phone" b/new/NoScroll.app; run testKb_icon ;;
     report) xcrun simctl install "$phone" b/new/NoScroll.app; run test3Report ;;
     keys) xcrun simctl install "$phone" b/new/NoScroll.app; run testKeys ;;
+    before) xcrun simctl install "$phone" b/before/NoScroll.app; was=$bad; run testKeys; bad=$was ;; # the app before the repair: WRONG lines are the repeat of the fault
     touch) xcrun simctl install "$phone" b/new/NoScroll.app; run testTouch ;;
     walk) xcrun simctl install "$phone" b/new/NoScroll.app; run test2Walk test3Report ;;
     update) for t in testUb_iconIsTheFirstStart testUc_normalStartThenIcon; do

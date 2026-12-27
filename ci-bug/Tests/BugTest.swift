@@ -172,10 +172,12 @@ final class BugTest: XCTestCase {
         check(XCTWaiter().wait(for: [wait], timeout: 8) == .completed, what); if field.exists { closePage("not by key") }
     }
     func open() { bug.tap(); check(field.waitForExistence(timeout: 10), "the page opens"); sleep(1) }
-    func key(_ k: XCUIKeyboardKey, _ flags: XCUIElement.KeyModifierFlags = []) { app.typeKey(k, modifierFlags: flags) }
+    /// The keyboard of the simulator (Typist) knows these keys only as signs. `.escape` ("\u{1B}") and `.return` ("\r") are not in its list, so they press nothing.
+    func key(_ k: XCUIKeyboardKey, _ flags: XCUIElement.KeyModifierFlags = []) { app.typeKey(k == .escape ? "\u{241B}" : k == .return ? "\u{23CE}" : k.rawValue, modifierFlags: flags) }
     func testKeys() throws {
         home(); app.terminate(); start(["PUBLIK_REPORT_URL": "http://127.0.0.1:8791/api/report?many"]); check(bug.waitForExistence(timeout: 60), "Home")
-        open(); key(.escape); gone(field, "Escape closes the page (no field has the focus)")
+        open(); app.typeKey(.escape, modifierFlags: []); sleep(4); say("control: .escape of XCTest closes the page: \(!field.exists)"); if !field.exists { open() }
+        key(.escape); gone(field, "Escape closes the page (no field has the focus)")
         open(); field.tap(); field.typeText("Only keys, no finger."); sleep(1); key(.escape); gone(field, "Escape closes the page (the text has the focus)")
         open(); check(field.value as? String == "Only keys, no finger.", "the text stays after Escape")
         // the picture picker takes the focus, and the page gets it back
@@ -204,7 +206,7 @@ final class BugTest: XCTestCase {
         func send(_ from: String) {
             field.tap(); sleep(1); field.typeText("Sent with a finger, from \(from)."); let send = app.buttons["Send Report"]
             check(send.isEnabled && send.isHittable, "\(from): Send is on, and in sight with the keyboard"); shot("touch-\(from)-text"); send.tap()
-            check(app.staticTexts["Report sent"].waitForExistence(timeout: 20), "\(from): the report is sent"); shot("touch-\(from)-sent")
+            check(app.staticTexts["Report sent"].waitForExistence(timeout: 50), "\(from): the report is sent"); shot("touch-\(from)-sent")
             if app.buttons["Done"].exists { app.buttons["Done"].firstMatch.tap() }; sleep(2); check(!field.exists && !app.staticTexts["Report sent"].exists, "\(from): Done closes the page")
         }
         home(); button("touch-home", open: true); open(); send("button")

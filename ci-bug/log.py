@@ -18,7 +18,7 @@ start = '''        for x in application.openSessions {
 '''
 mark = '''final class PublikReportAppDelegate: NSObject, UIApplicationDelegate {
 '''
-i = s.index('#else\n/// UIKit presents the page'); head, tail = s[:i], s[i:]
+i = s.index('#else\n/// The page with the keys'); head, tail = s[:i], s[i:]
 if 'didFinishLaunchingWithOptions' in tail:
     j = tail.index('didFinishLaunchingWithOptions'); k = tail.index('{\n', j) + 2; tail = tail[:k] + start + tail[k:]
 else:
@@ -29,4 +29,10 @@ put('focus(in: view) == nil { becomeFirstResponder() }', 'focus(in: view) == nil
 put('        return keys\n', '        NSLog("BUGLOG keyCommands %d, focus %@", keys.count, focus(in: view).map { String(describing: type(of: $0)) } ?? "none, page \\(isFirstResponder)")\n        return keys\n')
 put('@objc private func closePage() { dismiss', '@objc private func closePage() { NSLog("BUGLOG key: close"); dismiss')
 put('@objc private func sendReport() { PublikReport', '@objc private func sendReport() { NSLog("BUGLOG key: send"); PublikReport')
+put('    @objc private func closePage() {', '''    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for k in presses.compactMap(\\.key) { NSLog("BUGLOG press: code %ld flags %ld", k.keyCode.rawValue, k.modifierFlags.rawValue) }
+        super.pressesBegan(presses, with: event)
+    }
+    @objc private func closePage() {''')
+put('            error = await PublikReport.post(', '            NSLog("BUGLOG send: start"); defer { NSLog("BUGLOG send: end, %@", error ?? "sent") }\n            error = await PublikReport.post(')
 f.write_text(s)

@@ -14,12 +14,15 @@ jobs:
         timeout-minutes: 30
       - uses: actions/upload-artifact@v4
         with: { name: apps, path: "*.tar", retention-days: 3 }
+      - uses: actions/download-artifact@v4 # the app before the repair of the keys
+        with: { name: apps, run-id: "52095302542", github-token: "${{ github.token }}", path: was }
+      - run: mv was/new.tar before.tar && rm -r was
       - run: brew list xcodegen >/dev/null 2>&1 || brew install -q xcodegen
       - run: bash ci-bug/run.sh test "iPad (A16)" iOS-26 "keys touch"
         timeout-minutes: 30
       - if: "!cancelled()"
-        run: bash ci-bug/run.sh test "iPhone 17" iOS-26 "keys touch"
-        timeout-minutes: 30
+        run: bash ci-bug/run.sh test "iPhone 17" iOS-26 "keys touch before"
+        timeout-minutes: 40
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: bug-iOS-26, path: out, retention-days: 3 }
@@ -32,8 +35,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: apps }
+      - uses: actions/download-artifact@v4 # the app before the repair of the keys
+        with: { name: apps, run-id: "52095302542", github-token: "${{ github.token }}", path: was }
+      - run: mv was/new.tar before.tar && rm -r was
       - run: brew list xcodegen >/dev/null 2>&1 || brew install -q xcodegen
-      - run: bash ci-bug/run.sh test "iPad (A16)" iOS-18 "keys touch"
+      - run: bash ci-bug/run.sh test "iPad (A16)" iOS-18 "keys touch before"
         timeout-minutes: 30
       - if: "!cancelled()"
         run: bash ci-bug/run.sh test "iPhone 16" iOS-18 "keys touch"

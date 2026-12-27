@@ -320,8 +320,8 @@ private final class ReportWindow: NSWindow {
     }
 }
 #else
-/// UIKit presents the page, and there `.keyboardShortcut` of SwiftUI does nothing. So the page has the keys itself:
-/// Escape closes, Command-Return sends, Return presses Done. It gets them only while it, or a field in it, has the keyboard.
+/// The page with the keys of a hardware keyboard: Escape closes, Command-Return sends, Return presses Done.
+/// It gets them only while it, or a field in it, has the keyboard. So it takes the keyboard when no field has it.
 private final class ReportPage: UIHostingController<ReportView> {
     override var canBecomeFirstResponder: Bool { true }
 

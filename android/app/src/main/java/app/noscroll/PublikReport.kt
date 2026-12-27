@@ -32,6 +32,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -316,8 +317,8 @@ class ReportActivity : ComponentActivity() {
         send.isEnabled = writes && report.text.trim().length >= PublikReport.LEAST
         send.alpha = if (send.isEnabled) 1f else .45f
         what.isEnabled = writes; email.isEnabled = writes // what a person adds now would be lost
-        // Android 16 types into a field that is off but still has the focus, so the focus goes too
-        for (v in listOf(what, email)) { v.isFocusable = writes; v.isFocusableInTouchMode = writes }
+        // Android 16: the keyboard keeps its line to a field that is off and types into it. A restart cuts the line, and the focus goes too.
+        for (v in listOf(what, email)) { if (!writes) getSystemService(InputMethodManager::class.java).restartInput(v); v.isFocusable = writes; v.isFocusableInTouchMode = writes }
         error.text = report.error
         error.visibility = if (report.error.isEmpty()) View.GONE else View.VISIBLE
         also.text = "Also sent:\n${report.details}" + if (report.key != null) "\n\nThe publik key of this app goes with it, so that we can answer to your publik account." else ""

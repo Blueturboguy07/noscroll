@@ -103,11 +103,12 @@ final class ScreensUITests: XCTestCase {
         }
     }
 
-    /// "Report a Bug" is at the top right, and with `open` a tap shows the page.
+    /// "Report a Bug" is at the top of the page, and with `open` a tap shows the page of the report.
     private func reportButton(_ screen: String, open: Bool = false) {
         let bug = app.buttons["Report a Bug"].firstMatch
         XCTAssertTrue(bug.waitForExistence(timeout: 20) && bug.isHittable, "no bug button on \(screen)")
-        XCTAssertGreaterThan(bug.frame.midX, app.windows.firstMatch.frame.midX, "the bug button is not on the right on \(screen)")
+        // On Home it is left of the "Open ..." button, so look at the height only.
+        XCTAssertLessThan(bug.frame.maxY, app.windows.firstMatch.frame.height / 4, "the bug button is not at the top on \(screen)")
         guard open else { return }
         bug.tap()
         XCTAssertTrue(app.textViews["What went wrong?"].waitForExistence(timeout: 20), "the bug page does not open on \(screen)")

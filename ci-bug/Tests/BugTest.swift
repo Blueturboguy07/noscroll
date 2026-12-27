@@ -122,7 +122,10 @@ final class BugTest: XCTestCase {
         let mail = app.textFields["Email (optional)"]; up("Screenshots (optional)"); sleep(1); tap(mail); sleep(1); mail.typeText("test@example.com"); check(mail.isHittable, "the mail field is in sight with the keyboard (\(mail.frame))"); shot("3c-mail")
         if !app.buttons["Add Screenshot"].isHittable { up("Email (optional)", by: 200); sleep(1) }; tap(app.buttons["Add Screenshot"])
         let photos = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'"))
-        _ = photos.firstMatch.waitForExistence(timeout: 60); sleep(2); shot("3d-picker")
+        if #available(iOS 26, *) { // the picker is another process and shows no elements here: use places on the iPhone 17
+            sleep(40); shot("3d-picker"); let at = { (x: CGFloat, y: CGFloat) in self.app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y)).tap(); sleep(2) }
+            at(66, 411); at(201, 411); shot("3e-picked"); at(363, 144)
+        } else { _ = photos.firstMatch.waitForExistence(timeout: 60); sleep(2); shot("3d-picker") }
         let photo = photos.allElementsBoundByIndex.filter { $0.isHittable }
         say("photos in the picker: \(photo.count)")
         if photo.isEmpty { try? app.debugDescription.write(toFile: env["SHOTS_DIR"]! + "/\(way)-picker.txt", atomically: true, encoding: .utf8) }

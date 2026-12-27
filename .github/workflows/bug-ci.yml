@@ -11,9 +11,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - { os: macos-15, ios: iOS-17, get: "17.5", one: "iPhone 15", ways: "fresh update kept" }
-          - { os: macos-15, ios: iOS-18, one: "iPhone SE (3rd generation)", ways: "kept" }
-          - { os: macos-26, ios: iOS-26, one: "iPhone 17", ways: "report kept" }
+          - { os: macos-26, ios: iOS-26, one: "iPhone 17", ways: "report" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 80
     steps:

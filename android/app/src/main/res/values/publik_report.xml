@@ -1,0 +1,5 @@
+<resources>
+    <string name="publik_report_a_bug">Report a Bug</string>
+    <!-- The circle behind the bug in the menu of the app's icon. -->
+    <color name="publik_bug_shortcut_background">#F2F2F2</color>
+</resources>

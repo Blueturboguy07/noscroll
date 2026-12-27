@@ -1,0 +1,7 @@
+<!-- "Report a Bug" in the menu of the app's icon (long press).
+     targetPackage: the applicationId of your app. targetClass: the namespace of your app + .ReportActivity. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="report-a-bug" android:icon="@drawable/ic_publik_bug_shortcut" android:shortcutShortLabel="@string/publik_report_a_bug">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="app.noscroll" android:targetClass="app.noscroll.ReportActivity" />
+    </shortcut>
+</shortcuts>

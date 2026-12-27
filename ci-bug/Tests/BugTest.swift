@@ -120,12 +120,14 @@ final class BugTest: XCTestCase {
         field.typeText(". The Reels tab comes back after I open Instagram two times.")
         check(send.isEnabled && send.isHittable, "Send is on, and in sight with the keyboard (\(send.frame), keyboard \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "none"))"); shot("3b-keyboard")
         let mail = app.textFields["Email (optional)"]; up("Screenshots (optional)"); sleep(1); tap(mail); sleep(1); mail.typeText("test@example.com"); check(mail.isHittable, "the mail field is in sight with the keyboard (\(mail.frame))"); shot("3c-mail")
-        if !app.buttons["Add Screenshot"].isHittable { up("Email (optional)", by: 200); sleep(1) }; tap(app.buttons["Add Screenshot"]); sleep(5); shot("3d-picker")
-        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'")).allElementsBoundByIndex.filter { $0.isHittable }
+        if !app.buttons["Add Screenshot"].isHittable { up("Email (optional)", by: 200); sleep(1) }; tap(app.buttons["Add Screenshot"])
+        let photos = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'"))
+        _ = photos.firstMatch.waitForExistence(timeout: 60); sleep(2); shot("3d-picker")
+        let photo = photos.allElementsBoundByIndex.filter { $0.isHittable }
         say("photos in the picker: \(photo.count)")
         if photo.isEmpty { try? app.debugDescription.write(toFile: env["SHOTS_DIR"]! + "/\(way)-picker.txt", atomically: true, encoding: .utf8) }
         if let p = photo.first { p.tap(); sleep(1); if photo.count > 1 { photo[1].tap() }; sleep(1); shot("3e-picked") }
-        let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).allElementsBoundByIndex.first { $0.isHittable }
+        let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done' OR label == 'Choose' OR label == 'Select'")).allElementsBoundByIndex.first { $0.isHittable }
         if let add { add.tap() } else { try? app.debugDescription.write(toFile: env["SHOTS_DIR"]! + "/\(way)-picker-add.txt", atomically: true, encoding: .utf8) }
         check(app.buttons["Remove Screenshot 1"].waitForExistence(timeout: 15), "the picture is on the page"); sleep(1); shot("3f-full")
         up("Email (optional)"); sleep(1); shot("3g-full-down")
@@ -149,6 +151,17 @@ final class BugTest: XCTestCase {
         sleep(1); shot("6-switcher")
         board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)), withVelocity: 1500, thenHoldForDuration: 0)
         sleep(3); say("state after the swipe: \(app.state.rawValue) (1 = not running)"); iconMenu("6-icon-swiped")
+    }
+    // MARK: iOS ended the app (kill -9 from the runner), so the scene session of the last start is still there
+    func testKa_start() { home(); XCUIDevice.shared.press(.home); sleep(3) }
+    func testKb_icon() { say("app state \(app.state.rawValue) (1 = not running)"); iconMenu("Kb-kept-session"); if field.exists { closePage("kept session") } }
+    func testKc_linkWhileThePageIsOpen() {
+        home(); bug.tap(); check(field.waitForExistence(timeout: 10), "the page"); app.open(URL(string: "noscroll://open/youtube")!); sleep(6)
+        shot("Kc-link-over-page"); say("page open: \(field.exists), YouTube open: \(app.navigationBars["YouTube"].exists)")
+        if field.exists { closePage("link over page") }; sleep(4); shot("Kc-after-close"); say("after Close: YouTube open: \(app.navigationBars["YouTube"].exists)")
+        if app.navigationBars["YouTube"].exists { app.navigationBars.buttons["Done"].tap(); sleep(2) }
+        app.buttons["Open Instagram"].firstMatch.exists ? app.buttons["Open Instagram"].firstMatch.tap() : app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open '")).firstMatch.tap()
+        check(app.webViews.firstMatch.waitForExistence(timeout: 20), "the app still opens a service after that"); shot("Kc-end")
     }
     // MARK: an update over 0.1.10
     func testUa_old() { post("http://127.0.0.1:8787/api/v1/installs/claim"); start(); pastWelcome(); check(!bug.exists, "the old app has no button"); shot("Ua-old"); XCUIDevice.shared.press(.home); sleep(4) } // the app stays in the background: the update then finds a kept session

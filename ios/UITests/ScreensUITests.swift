@@ -114,8 +114,8 @@ final class ScreensUITests: XCTestCase {
         bug.tap()
         XCTAssertTrue(page.waitForExistence(timeout: 20), "the bug page does not open on \(screen)")
         save("07-report-a-bug")
-        // The Escape key of a hardware keyboard closes the page too.
-        app.typeKey(.escape, modifierFlags: [])
+        // The Escape key of a hardware keyboard closes the page too. On a simulator `.escape` presses no key: it knows Escape only as this sign.
+        app.typeKey("\u{241B}", modifierFlags: [])
         XCTAssertTrue(page.waitForNonExistence(timeout: 10), "Escape does not close the bug page on \(screen)")
         if !page.exists { bug.tap() }
         app.buttons["Close"].firstMatch.tap()

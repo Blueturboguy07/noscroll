@@ -141,11 +141,17 @@ object PublikReport {
         synchronized(pages) { if (pages.isEmpty()) null else "Pages: ${pages.joinToString(" > ")}" },
         synchronized(messages) { if (messages.isEmpty()) null else "Messages: ${messages.joinToString(" | ")}" }).joinToString("\n").take(950)
 
+    // An IPv4 address. The IPv6 forms below can end with one.
+    private const val IP4 = "(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)"
     private val hidden = listOf(
         Regex("bearer\\s+\\S+", RegexOption.IGNORE_CASE) to "Bearer [key]",
         Regex("(?<![a-z])(pk_|pat_|pbt_|sk-)[\\w.-]+", RegexOption.IGNORE_CASE) to "[key]",
         Regex("\\S+@\\S+\\.\\w+") to "[mail]",
         Regex("(https?://[^\\s?#]+)[?#]\\S*", RegexOption.IGNORE_CASE) to "$1",
+        // IPv6: in brackets with a port, then in full, then with "::". Then IPv4 with a port.
+        Regex("\\[[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.]*(?:%\\w+)?\\](?::\\d{1,5})?", RegexOption.IGNORE_CASE) to "[ip]",
+        Regex("(?<![\\w.])(?<![0-9a-f]:)(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){6}$IP4|(?=[0-9a-f:]*[0-9a-f])(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::(?:(?:[0-9a-f]{1,4}:){0,6}(?:$IP4|[0-9a-f]{1,4}))?)(?:%\\w+)?(?!\\w|:[0-9a-f])", RegexOption.IGNORE_CASE) to "[ip]",
+        Regex("(?<![\\w.])$IP4(?::\\d{1,5})?(?!\\w|\\.\\d)") to "[ip]",
         // A path to the next `"` or `: `, because a name of a file can have spaces.
         Regex("(\\b(file|content|ph):/{1,3}|\\\\\\\\(?=\\w)|(?<![\\w/.])((~|[a-z]:)[/\\\\]|[/\\\\](users|home|root|data|storage|sdcard|mnt|media|volumes|private|var|tmp)[/\\\\]))((?!: )[^\"\\n])*", RegexOption.IGNORE_CASE) to "[path]",
         // The name of a file without its path, and every name in curly quotes.
@@ -309,19 +315,21 @@ class ReportActivity : ComponentActivity() {
         send.text = if (writes) "Send Report" else "Sending..."
         send.isEnabled = writes && report.text.trim().length >= PublikReport.LEAST
         send.alpha = if (send.isEnabled) 1f else .45f
+        what.isEnabled = writes; email.isEnabled = writes // what a person adds now would be lost
         error.text = report.error
         error.visibility = if (report.error.isEmpty()) View.GONE else View.VISIBLE
         also.text = "Also sent:\n${report.details}" + if (report.key != null) "\n\nThe publik key of this app goes with it, so that we can answer to your publik account." else ""
-        if (pictures.tag === report.pictures) return
-        pictures.tag = report.pictures
+        val shown = report.pictures to writes
+        if (pictures.tag == shown) return
+        pictures.tag = shown
         pictures.removeAllViews()
         report.pictures.forEachIndexed { i, p ->
             val box = FrameLayout(this)
             box.addView(ImageView(this).apply { setImageBitmap(BitmapFactory.decodeByteArray(p, 0, p.size, BitmapFactory.Options().apply { inSampleSize = 4 })); scaleType = ImageView.ScaleType.CENTER_CROP; contentDescription = "Screenshot ${i + 1}" }, FrameLayout.LayoutParams(dp(72), dp(96), Gravity.BOTTOM))
-            box.addView(key("×", "Remove Screenshot ${i + 1}", 12, alpha(ink, 90), 10) { report.pictures = report.pictures - p; update() }.apply { textSize = 18f }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END))
+            box.addView(key("×", "Remove Screenshot ${i + 1}", 12, alpha(ink, 90), 10) { report.pictures = report.pictures - p; update() }.apply { textSize = 18f; isEnabled = writes }, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END))
             pictures.addView(box, LinearLayout.LayoutParams(dp(84), dp(108)))
         }
-        if (report.pictures.size < PublikReport.PICTURES) pictures.addView(key("+", "Add Screenshot", 10, alpha(ink, 90)) { add() }.apply { textSize = 24f }, LinearLayout.LayoutParams(dp(72), dp(96)).apply { topMargin = dp(12) })
+        if (report.pictures.size < PublikReport.PICTURES) pictures.addView(key("+", "Add Screenshot", 10, alpha(ink, 90)) { add() }.apply { textSize = 24f; isEnabled = writes }, LinearLayout.LayoutParams(dp(72), dp(96)).apply { topMargin = dp(12) })
     }
     /** The photo picker of Android needs no permission. A phone without one opens a file app. */
     private fun add() {

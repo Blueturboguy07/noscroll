@@ -57,6 +57,11 @@ class PublikReportTest {
         assertEquals("Bearer [key] [key] [mail]", PublikReport.clean("Bearer abc.def pat_12 me@example.com"))
     }
 
+    @Test fun ipAddressesGoOut() {
+        assertEquals("connect [ip] refused, host:[ip].", PublikReport.clean("connect 192.168.1.20:8080 refused, host:10.0.0.1."))
+        assertEquals("[ip], [ip]: [ip] [ip]", PublikReport.clean("[2001:db8::8a2e:370:7334]:443, fe80::1%wlan0: ::1 ::ffff:192.168.0.1"))
+    }
+
     /** The menu of the app's icon finds its page only with the exact names. */
     @Test fun theIconMenuOpensThePage() {
         val shortcuts = File("src/main/res/xml/shortcuts.xml").readText()

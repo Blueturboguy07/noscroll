@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 and later take this one. Android 14 and later draw a plain picture too small. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/publik_bug_shortcut_background"/>
+    <foreground android:drawable="@drawable/ic_publik_bug_shortcut_foreground"/>
+</adaptive-icon>

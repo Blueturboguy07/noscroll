@@ -12,6 +12,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import app.noscroll.BugButton
+import app.noscroll.PublikReport
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
@@ -38,10 +40,8 @@ class PublikGateView(private val activity: Activity) : PublikGateUI {
     private val buttons = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(28), 0, 0) }
     private var pending: CancellableContinuation<String?>? = null
 
-    /** The view to put on screen. */
-    val view: View = ScrollView(activity).apply {
+    private val page = ScrollView(activity).apply {
         isFillViewport = true
-        setBackgroundColor(paper)
         addView(
             LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
@@ -55,8 +55,20 @@ class PublikGateView(private val activity: Activity) : PublikGateUI {
         )
     }
 
+    /** The view to put on screen: the bug button at the top right, and the page under it. */
+    val view: View = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(paper)
+        addView(
+            BugButton(activity, colors = paper to ink),
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { gravity = Gravity.END; topMargin = dp(4); marginEnd = dp(12) },
+        )
+        addView(page, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
     init {
         showLoading()
+        PublikReport.page("Sign in")
     }
 
     override suspend fun show(screen: Publik.Screen): String? = withContext(Dispatchers.Main) {
@@ -101,6 +113,8 @@ class PublikGateView(private val activity: Activity) : PublikGateUI {
         title.text = screen.title
         body.text = screen.body
         note.text = screen.note ?: ""
+        if (screen.id == "unreachable") PublikReport.message(screen.body)
+        screen.note?.let(PublikReport::message)
         title.visibility = View.VISIBLE
         body.visibility = View.VISIBLE
         note.visibility = if (screen.note == null) View.GONE else View.VISIBLE

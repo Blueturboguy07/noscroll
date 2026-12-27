@@ -19,6 +19,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import app.noscroll.PublikReport
 
 /**
  * Sign in with publik inside the app: publik's sign-in page (/embed/claim/<code>) in a full-screen WebView.
@@ -77,6 +78,7 @@ class PublikSignInDialog(
                 if (reachedDone) return finish("done") // the done page did not load, but the device was linked before
                 webView.visibility = View.GONE
                 problem.visibility = View.VISIBLE
+                PublikReport.message(problem.text.toString())
                 tryAgain.visibility = View.VISIBLE
             }
         }

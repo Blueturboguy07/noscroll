@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:name=".NoScrollApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -19,6 +20,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <activity
@@ -33,6 +35,15 @@
             android:name=".shield.StatusActivity"
             android:exported="false"
             android:theme="@style/Theme.NoScroll" />
+
+        <!-- Report a Bug. An empty taskAffinity: the menu of the app's icon then closes no open screen of the app. -->
+        <activity
+            android:name=".ReportActivity"
+            android:exported="false"
+            android:autoRemoveFromRecents="true"
+            android:label="@string/publik_report_a_bug"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- Optional gate mode: Sign in with publik from the Status screen. -->
         <activity

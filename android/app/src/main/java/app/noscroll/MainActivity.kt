@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import app.noscroll.publik.Publik
@@ -58,6 +59,7 @@ class MainActivity : AppCompatActivity() {
         // on the Status screen, and a device that is already signed in starts usage counting.
         Publik.watchForeground(application)
         Publik.launchArguments = Publik.launchArgumentsFrom(intent?.extras)
+        PublikReport.origin = Publik.origin // a test publik gets the bug reports too
         // Signed in earlier in this process (for example, the Shield's "open" button or a recreated
         // activity): go straight to the app; the gate does not show again.
         if (Publik.signedInThisProcess) {
@@ -105,37 +107,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         switchServiceButton = Button(this).apply {
+            isAllCaps = false
             setOnClickListener { switchService(otherService(currentService)) }
         }
 
+        // Blocking failures used to be silent — no screen anywhere told
+        // you whether the accessibility permission was granted or
+        // whether anything was actually marked as shielded. This is
+        // the way in to that answer, always reachable regardless of
+        // which service is loaded.
+        val status = Button(this).apply {
+            isAllCaps = false
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, StatusActivity::class.java))
+            }
+        }
+        statusButton = status
+        labelStatusButton()
+
+        // A bar above the page, not buttons on the page: there they cover the
+        // page's own controls (the search of YouTube is at the top right).
+        val wrap = LinearLayout.LayoutParams.WRAP_CONTENT
+        val fill = LinearLayout.LayoutParams.MATCH_PARENT
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(FrameLayout(context).apply { addView(switchServiceButton, FrameLayout.LayoutParams(wrap, wrap)) }, LinearLayout.LayoutParams(0, wrap, 1f))
+            addView(BugButton(context))
+            addView(status)
+        }
         setContentView(
-            FrameLayout(this).apply {
-                addView(webView)
-                addView(
-                    switchServiceButton,
-                    FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { gravity = Gravity.TOP or Gravity.START; topMargin = 32; leftMargin = 24 },
-                )
-                // Blocking failures used to be silent — no screen anywhere told
-                // you whether the accessibility permission was granted or
-                // whether anything was actually marked as shielded. This is
-                // the way in to that answer, always reachable regardless of
-                // which service is loaded.
-                addView(
-                    Button(this@MainActivity).apply {
-                        statusButton = this
-                        labelStatusButton()
-                        setOnClickListener {
-                            startActivity(Intent(this@MainActivity, StatusActivity::class.java))
-                        }
-                    },
-                    FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { gravity = Gravity.TOP or Gravity.END; topMargin = 32; rightMargin = 24 },
-                )
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(bar, LinearLayout.LayoutParams(fill, wrap))
+                addView(webView, LinearLayout.LayoutParams(fill, 0, 1f))
             },
         )
 
@@ -156,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         switchServiceButton.text = getString(R.string.switch_service_button, serviceLabel(otherService(service)))
         EngineInjector.install(this, webView, wrappedClient, service)
         webView.loadUrl(homeUrl(service))
+        PublikReport.page(serviceLabel(service))
     }
 
     private fun homeUrl(service: String) = when (service) {
@@ -172,7 +178,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         labelStatusButton()
+        if (::webView.isInitialized) PublikReport.page(serviceLabel(currentService))
     }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onPause() {
         super.onPause()

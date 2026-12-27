@@ -19,7 +19,9 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import androidx.browser.customtabs.CustomTabsIntent
+import app.noscroll.BugButton
 import app.noscroll.MainActivity
+import app.noscroll.PublikReport
 import app.noscroll.R
 import app.noscroll.publik.Publik
 import app.noscroll.publik.PublikSignInActivity
@@ -72,13 +74,23 @@ class StatusActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 64, 48, 64)
+            clipToPadding = false // the bug button stands 16 dp from the edge, in the padding
         }
 
-        root.addView(TextView(this).apply {
+        val title = TextView(this).apply {
             text = getString(R.string.status_title)
             textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
-        })
+        }
+        root.addView(
+            LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(BugButton(context))
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { marginEnd = (12 * resources.displayMetrics.density).toInt() - 48 },
+        )
 
         root.addView(TextView(this).apply {
             text = getString(R.string.status_inside)
@@ -201,6 +213,7 @@ class StatusActivity : Activity() {
                 c != null && w == null -> "publik is not reachable."
                 else -> "Not signed in."
             }
+            if (c != null && w == null) PublikReport.message(publikStatus.text.toString())
             signOutButton.visibility = if (c != null && (signedIn || w == null)) View.VISIBLE else View.GONE
             signInButton.visibility = if (!signedIn && Publik.GATE_OPTIONAL) View.VISIBLE else View.GONE
         }
@@ -256,6 +269,7 @@ class StatusActivity : Activity() {
         // rather than once in onCreate.
         refresh()
         refreshPublik()
+        PublikReport.page("Status")
     }
 
     private fun refresh() {
@@ -288,6 +302,7 @@ class StatusActivity : Activity() {
         } else {
             ruleWarning.visibility = android.view.View.VISIBLE
             ruleWarning.text = getString(R.string.status_rule_warning, stale.joinToString(", "))
+            PublikReport.message(ruleWarning.text.toString())
         }
     }
 

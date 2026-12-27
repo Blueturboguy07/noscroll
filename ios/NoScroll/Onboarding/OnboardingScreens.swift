@@ -24,7 +24,7 @@ struct WelcomeScreen: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 60) // the bug button is at the top right
                     #if PUBLIK_TEST_HOOKS
                     .background {
                         GeometryReader { g in

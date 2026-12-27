@@ -93,7 +93,10 @@ struct OnboardingFlow: View {
             }
         }
         #endif
-        .onAppear { if let s = launchStep { step = s } }
+        // Not over the age sheet. The welcome page is dark, the other pages are paper.
+        .publikBugButton(show: !showAgeSheet, ink: step == .welcome ? .white : Theme.ink,
+                         surface: step == .welcome ? .white.opacity(0.14) : Theme.paperRaised)
+        .onAppear { if let s = launchStep { step = s }; PublikReport.page("Welcome") }
         .animation(.snappy(duration: 0.35), value: step)
         .animation(.snappy(duration: 0.3), value: showAgeSheet)
     }

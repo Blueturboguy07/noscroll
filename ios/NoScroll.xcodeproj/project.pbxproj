@@ -28,6 +28,7 @@
 		49A807443D5252C9D186CD14 /* WebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7F0F00CF30E18AB6827BC3 /* WebSession.swift */; };
 		A206A501EE4E7DD87D1C6593 /* WrappedWebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80B5AA7285EE89404D034D8 /* WrappedWebViewController.swift */; };
 		2A26EEF3C7B7A46C30908F19 /* Publik.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC25B1C44E7EFD3BA98BE479 /* Publik.swift */; };
+		E43B9F0C62D7415AB05C7F2D /* PublikReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1D5A90B8E24F6393D0A8E1 /* PublikReport.swift */; };
 		CB61FC5EBB6AB920F2CD353A /* PublikGateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AE4E19A38278296C23E2BE6 /* PublikGateView.swift */; };
 		8BBA0F12CFE98E6B7CEE26F4 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 847708244D2F2364D2D98223 /* Assets.xcassets */; };
 		E6D635CFD2FB052996BB14C2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E1FFFACE93EA5E72ECB976CC /* PrivacyInfo.xcprivacy */; };
@@ -68,6 +69,7 @@
 		6F7F0F00CF30E18AB6827BC3 /* WebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WebSession.swift"; path = "NoScroll/Core/WebSession.swift"; sourceTree = "<group>"; };
 		F80B5AA7285EE89404D034D8 /* WrappedWebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WrappedWebViewController.swift"; path = "NoScroll/Web/WrappedWebViewController.swift"; sourceTree = "<group>"; };
 		EC25B1C44E7EFD3BA98BE479 /* Publik.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Publik.swift"; path = "NoScroll/Publik/Publik.swift"; sourceTree = "<group>"; };
+		7C1D5A90B8E24F6393D0A8E1 /* PublikReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PublikReport.swift"; path = "NoScroll/Publik/PublikReport.swift"; sourceTree = "<group>"; };
 		9AE4E19A38278296C23E2BE6 /* PublikGateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PublikGateView.swift"; path = "NoScroll/Publik/PublikGateView.swift"; sourceTree = "<group>"; };
 		847708244D2F2364D2D98223 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "NoScroll/Assets.xcassets"; sourceTree = "<group>"; };
 		E1FFFACE93EA5E72ECB976CC /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; name = "PrivacyInfo.xcprivacy"; path = "NoScroll/PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
@@ -145,6 +147,7 @@
 				F80B5AA7285EE89404D034D8 /* WrappedWebViewController.swift */,
 				EC25B1C44E7EFD3BA98BE479 /* Publik.swift */,
 				9AE4E19A38278296C23E2BE6 /* PublikGateView.swift */,
+				7C1D5A90B8E24F6393D0A8E1 /* PublikReport.swift */,
 			);
 			name = Sources;
 			sourceTree = "<group>";
@@ -352,6 +355,7 @@
 				A206A501EE4E7DD87D1C6593 /* WrappedWebViewController.swift in Sources */,
 				2A26EEF3C7B7A46C30908F19 /* Publik.swift in Sources */,
 				CB61FC5EBB6AB920F2CD353A /* PublikGateView.swift in Sources */,
+				E43B9F0C62D7415AB05C7F2D /* PublikReport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -390,12 +394,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				GENERATE_INFOPLIST_FILE = YES;
 				NOSCROLL_ENTITLEMENTS = "";
 				CODE_SIGN_ENTITLEMENTS = "$(NOSCROLL_ENTITLEMENTS)";
 				INFOPLIST_FILE = NoScroll/Info.plist;
-				MARKETING_VERSION = 0.1.10;
+				MARKETING_VERSION = 0.1.11;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -407,11 +411,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NoScrollWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
-				MARKETING_VERSION = 0.1.10;
+				MARKETING_VERSION = 0.1.11;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).widget";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -443,12 +447,12 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				GENERATE_INFOPLIST_FILE = YES;
 				NOSCROLL_ENTITLEMENTS = "";
 				CODE_SIGN_ENTITLEMENTS = "$(NOSCROLL_ENTITLEMENTS)";
 				INFOPLIST_FILE = NoScroll/Info.plist;
-				MARKETING_VERSION = 0.1.10;
+				MARKETING_VERSION = 0.1.11;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -460,11 +464,11 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NoScrollWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
-				MARKETING_VERSION = 0.1.10;
+				MARKETING_VERSION = 0.1.11;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).widget";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

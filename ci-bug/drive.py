@@ -56,4 +56,15 @@ for e in ("false", "true"):
 sh("am force-stop app.noscroll"); ctl("claimed=1"); launch(); time.sleep(12); shot("10-main"); show("Switch to"); show("Report a Bug"); show("Block the apps")
 tap("Switch to"); time.sleep(12); shot("11-youtube"); show("Switch to"); show("Report a Bug")
 tap("Block the apps"); time.sleep(2); shot("12-status"); show("What is blocked"); show("Report a Bug"); tap("Report a Bug"); show("Pages:"); sh("input keyevent 4"); time.sleep(2); show("What is blocked")
+print("== keyboard only"); ctl("mode=ok"); tap("Report a Bug")
+def focus():
+    sh("uiautomator dump /sdcard/w.xml")
+    for m in re.finditer(r"<node [^>]*>", sh("cat /sdcard/w.xml")):
+        if 'focused="true"' in m[0]: return re.search(r' text="([^"]*)"', m[0])[1][:40] + "|" + re.search(r'content-desc="([^"]*)"', m[0])[1]
+way = []
+for i in range(9):
+    sh("input keyevent 61"); time.sleep(.6); f = focus(); way.append(f)
+    if f and "did you do" in f: sh("input text Only%swith%sa%skeyboard")
+    if f and f.startswith("Send Report"): shot("13-keyboard-only"); sh("input keyevent 66"); time.sleep(3); show("Report sent"); break
+print("  TAB goes to:", way)
 print("crashes:", len(re.findall("FATAL EXCEPTION", sh("logcat -d -b crash"))))

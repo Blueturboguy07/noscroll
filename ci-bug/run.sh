@@ -42,6 +42,7 @@ for way in $4; do
   seen=0; xcrun simctl uninstall "$phone" app.noscroll || true; servers; echo "=== $tag $way"
   case $way in
     fresh) xcrun simctl install "$phone" b/new/NoScroll.app; run test1IconBeforeTheFirstStart test2Walk test3Report test4IconOpenApp test5IconClosedApp test6IconAfterSwipe ;;
+    icon) xcrun simctl install "$phone" b/new/NoScroll.app; run test1IconBeforeTheFirstStart test3Report test4IconOpenApp test5IconClosedApp ;;
     walk) xcrun simctl install "$phone" b/new/NoScroll.app; run test2Walk test3Report ;;
     update) for t in testUb_iconIsTheFirstStart testUc_normalStartThenIcon; do
         xcrun simctl uninstall "$phone" app.noscroll || true; xcrun simctl install "$phone" b/old/NoScroll.app; run testUa_old

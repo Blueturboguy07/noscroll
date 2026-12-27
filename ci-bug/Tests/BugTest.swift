@@ -25,6 +25,16 @@ final class BugTest: XCTestCase {
         var r = URLRequest(url: URL(string: url)!); r.httpMethod = "POST"; r.httpBody = Data("{}".utf8); r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let done = expectation(description: "post"); URLSession.shared.dataTask(with: r) { _, a, e in self.say("post \(url): \((a as? HTTPURLResponse)?.statusCode ?? -1)"); done.fulfill() }.resume(); wait(for: [done], timeout: 20)
     }
+    /// Moves the form with a finger on this label.
+    func up(_ label: String, by: CGFloat = -230) {
+        let from = app.staticTexts[label].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: by)), withVelocity: 600, thenHoldForDuration: 0.2)
+    }
+    func home() {
+        post("http://127.0.0.1:8787/api/v1/installs/claim"); start(); let b = app.buttons["Take your life back"], d = app.buttons["see details"]
+        for _ in 0..<60 { if d.exists { break }; if b.exists { b.tap() }; sleep(1) }
+        check(d.exists, "Home")
+    }
     func closePage(_ from: String) {
         tap(app.buttons["Close"].firstMatch)
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
@@ -50,15 +60,17 @@ final class BugTest: XCTestCase {
     }
     func iconMenu(_ name: String, cold: Bool = true) {
         let item = board.buttons["Report a Bug"].firstMatch; var tries = 0
-        while tries < 3 { // a slow simulator can take the long press as a tap: the app opens then
+        while tries < 4 { // a slow simulator can take the long press as a tap: the app opens then
             tries += 1
             if cold, app.state != .notRunning { app.terminate(); sleep(1) }
             XCUIDevice.shared.press(.home); sleep(2)
             var icon = board.icons["NoScroll"].firstMatch
             for _ in 0..<4 { if icon.exists && icon.isHittable { break }; board.swipeLeft(); sleep(1); icon = board.icons.matching(identifier: "NoScroll").allElementsBoundByIndex.first { $0.isHittable } ?? board.icons["NoScroll"].firstMatch }
             guard icon.exists, icon.isHittable else { say("no icon, try \(tries)"); continue }
-            icon.press(forDuration: 2.2)
-            if item.waitForExistence(timeout: 8) { break }
+            icon.press(forDuration: [1.2, 1.7, 0.8, 2.4][tries - 1])
+            if item.waitForExistence(timeout: 6) { break }
+            shot(name + "-no-menu-\(tries)")
+            XCUIDevice.shared.press(.home); sleep(1) // out of the mode with the shaking icons
         }
         check(item.exists, "\(name): the icon menu has Report a Bug (try \(tries), app state \(app.state.rawValue))")
         guard item.exists else { return }
@@ -100,15 +112,15 @@ final class BugTest: XCTestCase {
         button("2j-web", open: true)
     }
     func test3Report() {
-        start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "Home"); app.buttons["Settings"].firstMatch.tap(); sleep(1); app.buttons["Home"].firstMatch.tap(); sleep(1)
+        home(); app.buttons["Settings"].firstMatch.tap(); sleep(1); app.buttons["Home"].firstMatch.tap(); sleep(1)
         bug.tap(); check(field.waitForExistence(timeout: 10), "the page"); shot("3a-empty")
         XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); shot("3a-landscape"); XCUIDevice.shared.orientation = .portrait; sleep(2)
         let send = app.buttons["Send Report"]; check(!send.isEnabled, "Send is off with no text")
         field.tap(); sleep(1); field.typeText("Too short"); check(!send.isEnabled, "Send is off with 9 characters")
         field.typeText(". The Reels tab comes back after I open Instagram two times.")
         check(send.isEnabled && send.isHittable, "Send is on, and in sight with the keyboard (\(send.frame), keyboard \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "none"))"); shot("3b-keyboard")
-        let mail = app.textFields["Email (optional)"]; app.swipeUp(); sleep(1); tap(mail); sleep(1); mail.typeText("test@example.com"); check(mail.isHittable, "the mail field is in sight with the keyboard (\(mail.frame))"); shot("3c-mail")
-        app.swipeDown(); app.swipeDown(); sleep(1); tap(app.buttons["Add Screenshot"]); sleep(5); shot("3d-picker")
+        let mail = app.textFields["Email (optional)"]; up("Screenshots (optional)"); sleep(1); tap(mail); sleep(1); mail.typeText("test@example.com"); check(mail.isHittable, "the mail field is in sight with the keyboard (\(mail.frame))"); shot("3c-mail")
+        if !app.buttons["Add Screenshot"].isHittable { up("Email (optional)", by: 200); sleep(1) }; tap(app.buttons["Add Screenshot"]); sleep(5); shot("3d-picker")
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'")).allElementsBoundByIndex.filter { $0.isHittable }
         say("photos in the picker: \(photo.count)")
         if photo.isEmpty { try? app.debugDescription.write(toFile: env["SHOTS_DIR"]! + "/\(way)-picker.txt", atomically: true, encoding: .utf8) }
@@ -116,7 +128,7 @@ final class BugTest: XCTestCase {
         let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).allElementsBoundByIndex.first { $0.isHittable }
         if let add { add.tap() } else { try? app.debugDescription.write(toFile: env["SHOTS_DIR"]! + "/\(way)-picker-add.txt", atomically: true, encoding: .utf8) }
         check(app.buttons["Remove Screenshot 1"].waitForExistence(timeout: 15), "the picture is on the page"); sleep(1); shot("3f-full")
-        app.swipeUp(); sleep(1); shot("3g-full-down")
+        up("Email (optional)"); sleep(1); shot("3g-full-down")
         send.tap(); check(app.staticTexts["Report sent"].waitForExistence(timeout: 20), "the report is sent"); shot("3h-sent")
         app.buttons["Done"].firstMatch.tap(); sleep(1); check(bug.waitForExistence(timeout: 5) && !field.exists, "Done closes the page")
         for (mode, url, words) in [("many", "http://127.0.0.1:8791/api/report?many", "That is a lot of reports"), ("offline", "http://127.0.0.1:9/api/report", "publik is not reachable")] {
@@ -127,7 +139,7 @@ final class BugTest: XCTestCase {
             check(field.value as? String == "This text must stay here.", "\(mode): the text stays after Close too")
         }
     }
-    func test4IconOpenApp() { start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "Home"); link("open app"); iconMenu("4-icon-open", cold: false); if field.exists { closePage("open app") } }
+    func test4IconOpenApp() { home(); link("open app"); iconMenu("4-icon-open", cold: false); if field.exists { closePage("open app") } }
     func test5IconClosedApp() { app.terminate(); sleep(2); iconMenu("5-icon-closed"); if field.exists { closePage("closed app") }; app.terminate(); sleep(2); link("closed app") }
     /// The person throws the app out of the app switcher: iOS forgets the scene session.
     func test6IconAfterSwipe() {

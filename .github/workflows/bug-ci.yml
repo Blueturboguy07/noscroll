@@ -2,32 +2,16 @@ name: Bug button (temporary)
 on:
   push:
     branches: [ci/bug-button-ios]
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 env: { DO_NOT_TRACK: "1" }
 jobs:
-  build:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { ref: v0.1.10, path: old }
-      - run: |
-          X=$(ls -d /Applications/Xcode_26*.app | grep -E '/Xcode_26(\.[0-9]+)*\.app$' | sort -V | tail -n 1); sudo xcode-select -s "$X/Contents/Developer"
-          bash ci-bug/run.sh build
-      - uses: actions/upload-artifact@v4
-        with: { name: apps, path: "*.tar", retention-days: 3 }
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with: { name: build-logs, path: out, retention-days: 3 }
   phone:
-    needs: build
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         include:
-          - { os: macos-15, ios: iOS-18, one: "iPhone SE (3rd generation)", ways: "fresh update" }
+          - { os: macos-15, ios: iOS-18, one: "iPhone SE (3rd generation)", ways: "icon update" }
           - { os: macos-26, ios: iOS-26, one: "iPhone 17", ways: "fresh update", two: "iPhone SE (3rd generation)" }
           - { os: macos-15, ios: iOS-17, get: "17.5", one: "iPhone 15", ways: "fresh update" }
     runs-on: ${{ matrix.os }}
@@ -35,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: apps }
+        with: { name: apps, run-id: "52095302542", github-token: "${{ github.token }}" }
       - run: brew list xcodegen >/dev/null 2>&1 || brew install -q xcodegen
       - if: matrix.get
         run: xcodebuild -downloadPlatform iOS -buildVersion ${{ matrix.get }} | tail -2

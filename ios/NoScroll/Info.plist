@@ -39,6 +39,19 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>$(APP_NAME) lets you choose photos to upload to the web site you open in $(APP_NAME).</string>
 
+	<!-- A long press on the icon of the app: PublikReport.swift opens the page. -->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>publik.report-a-bug</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Report a Bug</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>ladybug</string>
+		</dict>
+	</array>
+
 	<key>UILaunchScreen</key>
 	<dict/>
 	<!-- Light only, on purpose: the design is ink on warm paper, and its colours are not made for dark

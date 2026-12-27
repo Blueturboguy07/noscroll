@@ -26,6 +26,7 @@ struct WebScreen: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Done") { dismiss() }
                     }
+                    ToolbarItem(placement: .topBarTrailing) { BugButton(bar: true) }
                 }
                 .alert("\(AppState.homeScreenName) is paused", isPresented: $showPausedInfo) {
                     Button("OK", role: .cancel) {}
@@ -33,7 +34,7 @@ struct WebScreen: View {
                     Text("This is a sign-in page. \(AppState.appName) does not hide, read or change anything on it. Blocking starts again after you sign in.")
                 }
         }
-        .onAppear { state.didOpen(service) }
+        .onAppear { state.didOpen(service); PublikReport.page("Web page") }
     }
 
     /// The paused sign: the same on every service.

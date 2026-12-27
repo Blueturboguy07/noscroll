@@ -6,6 +6,14 @@ struct NoScrollApp: App {
     /// Sign in with publik (Publik/Publik.swift). PUBLIK_GATE_MODE (ios/Config/App.xcconfig) decides:
     /// required = the first screen, before any screen of the app's own; optional = a row in Settings.
     @StateObject private var gate = PublikGateModel()
+    /// "Report a Bug" on the icon of the app (long press).
+    @UIApplicationDelegateAdaptor(PublikReportAppDelegate.self) private var publikReport
+
+    init() {
+        PublikReport.installKey = { Publik.readCredential()?.key }
+        // Tests only: a server on the test machine.
+        if let test = Publik.hookURL("PUBLIK_REPORT_URL").flatMap(URL.init) { PublikReport.address = test }
+    }
 
     var body: some Scene {
         WindowGroup {

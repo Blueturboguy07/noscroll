@@ -26,6 +26,30 @@ struct HomeView: View {
     }
 
     var body: some View {
+        // A page that is higher than the screen (a small iPhone, landscape) scrolls. Without that, the title bar
+        // with its buttons is above the top of the screen.
+        ViewThatFits(in: .vertical) {
+            page
+            ScrollView { page }
+        }
+        .readableWidth()
+        .background(Theme.paper.ignoresSafeArea())
+        .fullScreenCover(item: $openService) { WebScreen(service: $0) }
+        .sheet(item: $showSettingsFor) { ServiceSettingsView(service: $0) }
+        .sheet(item: $showOwnAppSteps) { OwnAppView(service: $0) }
+        // The banner: the three steps to add a widget.
+        .sheet(isPresented: $showWidgetSteps) {
+            WidgetsScreen(onSetUp: { showWidgetSteps = false }, onLater: { showWidgetSteps = false },
+                          stepsFirst: true, laterTitle: "Close")
+        }
+        // A widget tap lands here: select that service and open it straight
+        // away, so the shortcut is one tap rather than two.
+        .onChange(of: state.pendingService) { _, id in openPending(id) }
+        // A tap that came while Sign in with publik was on screen is already set.
+        .onAppear { openPending(state.pendingService); PublikReport.page("Home") }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             titleBar
 
@@ -46,21 +70,6 @@ struct HomeView: View {
                     .padding(.bottom, 10)
             }
         }
-        .readableWidth()
-        .background(Theme.paper.ignoresSafeArea())
-        .fullScreenCover(item: $openService) { WebScreen(service: $0) }
-        .sheet(item: $showSettingsFor) { ServiceSettingsView(service: $0) }
-        .sheet(item: $showOwnAppSteps) { OwnAppView(service: $0) }
-        // The banner: the three steps to add a widget.
-        .sheet(isPresented: $showWidgetSteps) {
-            WidgetsScreen(onSetUp: { showWidgetSteps = false }, onLater: { showWidgetSteps = false },
-                          stepsFirst: true, laterTitle: "Close")
-        }
-        // A widget tap lands here: select that service and open it straight
-        // away, so the shortcut is one tap rather than two.
-        .onChange(of: state.pendingService) { _, id in openPending(id) }
-        // A tap that came while Sign in with publik was on screen is already set.
-        .onAppear { openPending(state.pendingService) }
     }
 
     private func openPending(_ id: String?) {
@@ -76,12 +85,20 @@ struct HomeView: View {
         // "Open Instagram": the button opens the service the carousel shows.
         let name = AppState.service(selection)?.name ?? ""
         return HStack {
-            Text(AppState.appName)
-                .font(Theme.display(31))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Spacer()
+            // On one line where there is room (iPad, landscape); on two lines on an upright iPhone.
+            ViewThatFits(in: .horizontal) {
+                Text(AppState.appName)
+                    .font(Theme.display(31))
+                    .lineLimit(1)
+                Text(AppState.appName)
+                    .font(Theme.display(21))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Theme.ink)
+            Spacer(minLength: 0)
+            BugButton()
             Button {
                 if let s = AppState.service(selection) { openService = s }
             } label: {
@@ -101,6 +118,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open \(name)")
+            .layoutPriority(1) // the title makes room, not this button
         }
         .padding(.horizontal, 18)
         .padding(.top, 4)

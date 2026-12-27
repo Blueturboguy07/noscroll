@@ -23,6 +23,7 @@ final class ScreensUITests: XCTestCase {
         app.launch()
         let signIn = app.buttons["Sign in with publik"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 120), "no sign-in screen")
+        reportButton("the sign-in screen")
         shot("01-sign-in")
         signIn.tap()
 
@@ -34,6 +35,7 @@ final class ScreensUITests: XCTestCase {
             save("sign-in-sheet-left-open")
             XCTFail("the system sign-in sheet stayed over the welcome screen")
         }
+        reportButton("the welcome screen")
         shot("02-welcome")
         // The first button now opens the home screen, so walk the story through the second one.
         app.buttons["See what scrolling costs you"].tap()
@@ -59,6 +61,7 @@ final class ScreensUITests: XCTestCase {
 
         let details = app.buttons["see details"]
         XCTAssertTrue(details.waitForExistence(timeout: 20), "no home screen")
+        reportButton("the home screen", open: true)
         shot("07-home")
         details.tap()
         let done = app.buttons["Done"]
@@ -68,9 +71,11 @@ final class ScreensUITests: XCTestCase {
 
         app.buttons["Blocks"].firstMatch.tap()
         sleep(1)
+        reportButton("Blocks")
         shot("09-blocks")
         app.buttons["Settings"].firstMatch.tap()
         sleep(1)
+        reportButton("Settings")
         shot("10-settings")
         let signOut = app.buttons["Sign out"].firstMatch
         XCTAssertTrue(signOut.waitForExistence(timeout: 20))
@@ -96,6 +101,26 @@ final class ScreensUITests: XCTestCase {
             app.buttons["Done"].firstMatch.tap()
             sleep(2)
         }
+    }
+
+    /// "Report a Bug" is at the top of the page, and with `open` a tap shows the page of the report.
+    private func reportButton(_ screen: String, open: Bool = false) {
+        let bug = app.buttons["Report a Bug"].firstMatch
+        XCTAssertTrue(bug.waitForExistence(timeout: 20) && bug.isHittable, "no bug button on \(screen)")
+        // On Home it is left of the "Open ..." button, so look at the height only.
+        XCTAssertLessThan(bug.frame.maxY, app.windows.firstMatch.frame.height / 4, "the bug button is not at the top on \(screen)")
+        guard open else { return }
+        let page = app.textViews["What went wrong?"]
+        bug.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 20), "the bug page does not open on \(screen)")
+        save("07-report-a-bug")
+        // The Escape key of a hardware keyboard closes the page too. On a simulator `.escape` presses no key: it knows Escape only as this sign.
+        app.typeKey("\u{241B}", modifierFlags: [])
+        XCTAssertTrue(page.waitForNonExistence(timeout: 10), "Escape does not close the bug page on \(screen)")
+        if !page.exists { bug.tap() }
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(bug.waitForExistence(timeout: 20))
+        sleep(1)
     }
 
     private func shot(_ name: String) {

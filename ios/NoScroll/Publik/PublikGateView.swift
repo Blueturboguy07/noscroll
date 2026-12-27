@@ -256,6 +256,9 @@ struct PublikGateView: View {
             .padding(.vertical, 24)
             .readableWidth(480)
         }
+        // A person who cannot sign in can report that. The sheet from Settings (optional mode) has no button.
+        .publikBugButton(show: model.mode == .required)
+        .onAppear { PublikReport.page("Sign in") }
         // Sign in with publik inside the app. A swipe down closes it like Close ("closed").
         .sheet(item: $model.signInPage, onDismiss: { model.signInSheetDismissed() }) { page in
             PublikSignInView(url: page.url, origin: Publik.origin) { result in model.endSignIn(result) }
@@ -555,6 +558,7 @@ final class PublikSignInController: UIViewController, WKNavigationDelegate, WKUI
         if (e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled) || (e.domain == WKError.errorDomain && e.code == 102) { return }
         spinner.stopAnimating()
         if reachedDone { return finish("done") } // the done page did not load, but the device was linked before the move there
+        PublikReport.message("Sign-in page: \(error.localizedDescription)")
         webView.isHidden = true
         problem.isHidden = false
         tryAgain.isHidden = false

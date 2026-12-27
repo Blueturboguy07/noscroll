@@ -1,0 +1,12 @@
+name: Bug
+options: { bundleIdPrefix: com.publikhq.bugtest, deploymentTarget: { iOS: "17.0" } }
+targets:
+  BugTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGN_IDENTITY: "-", SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2" } }
+schemes:
+  BugTests:
+    build: { targets: { BugTests: [test] } }
+    test: { targets: [BugTests] }

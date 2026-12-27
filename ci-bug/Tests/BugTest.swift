@@ -1,0 +1,143 @@
+import XCTest
+
+final class BugTest: XCTestCase {
+    let app = XCUIApplication(bundleIdentifier: "app.noscroll"), board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let env = ProcessInfo.processInfo.environment
+    var way: String { env["WAY"] ?? "x" }
+    override func setUp() { continueAfterFailure = true; XCUIDevice.shared.orientation = .portrait }
+
+    // MARK: helpers
+    func say(_ s: String) { print("BUG [\(way)] \(s)") }
+    func shot(_ name: String) {
+        usleep(700_000)
+        let image = XCUIScreen.main.screenshot().image, k = min(1, 1200 / (max(image.size.width, image.size.height) * image.scale))
+        let size = CGSize(width: (image.size.width * image.scale * k).rounded(), height: (image.size.height * image.scale * k).rounded())
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        let data = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        try? data.write(to: URL(fileURLWithPath: env["SHOTS_DIR"]!).appendingPathComponent("\(way)-\(name).png"))
+    }
+    func check(_ good: Bool, _ what: String) { say("\(good ? "ok   " : "WRONG") \(what)"); if !good { shot("wrong-" + what.prefix(40).map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()); XCTFail(what) } }
+    var field: XCUIElement { app.textViews["What went wrong?"] }
+    var bug: XCUIElement { app.buttons["Report a Bug"].firstMatch }
+    func start(_ more: [String: String] = [:]) { app.launchEnvironment = more; app.launch() }
+    func tap(_ e: XCUIElement) { if e.isHittable { e.tap() } else { e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } }
+    func post(_ url: String) {
+        var r = URLRequest(url: URL(string: url)!); r.httpMethod = "POST"; r.httpBody = Data("{}".utf8); r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let done = expectation(description: "post"); URLSession.shared.dataTask(with: r) { _, a, e in self.say("post \(url): \((a as? HTTPURLResponse)?.statusCode ?? -1)"); done.fulfill() }.resume(); wait(for: [done], timeout: 20)
+    }
+    func closePage(_ from: String) {
+        tap(app.buttons["Close"].firstMatch)
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
+        check(XCTWaiter().wait(for: [gone], timeout: 10) == .completed, "\(from): Close closes the page")
+    }
+    /// The button: there, at the top right, and nothing under it or over it.
+    func button(_ page: String, open: Bool = false) {
+        guard bug.waitForExistence(timeout: 20) else { return check(false, "\(page): the button is there") }
+        sleep(1)
+        let f = bug.frame, w = app.windows.firstMatch.frame
+        var hits: [String] = []
+        func walk(_ s: XCUIElementSnapshot) {
+            let kinds: [XCUIElement.ElementType] = [.button, .staticText, .switch, .textField, .link, .image, .webView]
+            if kinds.contains(s.elementType), s.label != "Report a Bug", !s.label.isEmpty || s.elementType == .webView, s.label != "ladybug" {
+                let o = s.frame.intersection(f.insetBy(dx: 4, dy: 4)); if !o.isNull, o.width > 1, o.height > 1, s.elementType != .webView || s.frame.height < w.height { hits.append("\(s.elementType.rawValue):\(s.label.prefix(30)) \(s.frame)") }
+            }
+            s.children.forEach(walk)
+        }
+        if let s = try? app.snapshot() { walk(s) }
+        check(bug.isHittable && f.width >= 43.9 && f.height >= 43.9 && hits.isEmpty, "\(page): button \(f) in \(w.size), right \(Int(w.maxX - f.maxX)), hittable \(bug.isHittable), over \(hits)")
+        shot(page)
+        if open { bug.tap(); check(field.waitForExistence(timeout: 10), "\(page): a tap opens the page"); sleep(1); closePage(page) }
+    }
+    func iconMenu(_ name: String) {
+        XCUIDevice.shared.press(.home); sleep(2)
+        var icon = board.icons["NoScroll"].firstMatch
+        for _ in 0..<4 { if icon.exists && icon.isHittable { break }; board.swipeLeft(); sleep(1); icon = board.icons.matching(identifier: "NoScroll").allElementsBoundByIndex.first { $0.isHittable } ?? board.icons["NoScroll"].firstMatch }
+        guard icon.exists, icon.isHittable else { return check(false, "\(name): the icon is on the screen") }
+        icon.press(forDuration: 1.5)
+        let item = board.buttons["Report a Bug"].firstMatch
+        check(item.waitForExistence(timeout: 8), "\(name): the icon menu has Report a Bug")
+        shot(name + "-menu")
+        if item.exists { item.tap() }
+        check(app.wait(for: .runningForeground, timeout: 25) && field.waitForExistence(timeout: 20), "\(name): the icon menu opens the page")
+        shot(name + "-page")
+    }
+    func link(_ name: String) {
+        app.open(URL(string: "noscroll://open/youtube")!)
+        check(app.navigationBars["YouTube"].waitForExistence(timeout: 25), "\(name): a widget link still opens the service")
+    }
+    func pastWelcome() { let b = app.buttons["Take your life back"]; if b.waitForExistence(timeout: 30) { b.tap() }; check(app.buttons["see details"].waitForExistence(timeout: 20), "Home shows") }
+
+    // MARK: a fresh install
+    func test1IconBeforeTheFirstStart() {
+        iconMenu("1-icon-first-start"); guard field.exists else { return }
+        closePage("first start"); check(app.buttons["Sign in with publik"].waitForExistence(timeout: 30), "the sign-in page is under it")
+    }
+    func test2Walk() {
+        start(); check(app.buttons["Sign in with publik"].waitForExistence(timeout: 60), "the sign-in page")
+        button("2a-sign-in", open: true)
+        app.terminate(); post("http://127.0.0.1:8787/api/v1/installs/claim"); start()
+        check(app.buttons["Take your life back"].waitForExistence(timeout: 60), "the welcome page")
+        button("2b-welcome", open: true)
+        app.buttons["See what scrolling costs you"].tap(); check(app.buttons["Look into the future"].waitForExistence(timeout: 20), "scroll time")
+        button("2c-scroll-time"); app.buttons["Look into the future"].tap()
+        check(app.buttons["Show me my life"].waitForExistence(timeout: 20), "age"); sleep(1); check(!bug.exists, "2d-age: no button on the age sheet"); shot("2d-age")
+        app.buttons["Show me my life"].tap(); check(app.buttons["Take it back"].waitForExistence(timeout: 20), "life"); sleep(3)
+        button("2e-life"); app.buttons["Take it back"].tap()
+        let later = app.buttons["Maybe later"]; if later.waitForExistence(timeout: 10) { button("2f-widgets"); later.tap() }
+        check(app.buttons["see details"].waitForExistence(timeout: 20), "Home"); button("2g-home", open: true)
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(2); button("2g-home-landscape"); XCUIDevice.shared.orientation = .portrait; sleep(2)
+        app.buttons["Blocks"].firstMatch.tap(); button("2h-blocks", open: true)
+        app.swipeUp(); sleep(1); button("2h-blocks-scrolled")
+        app.buttons["Settings"].firstMatch.tap(); button("2i-settings", open: true)
+        app.swipeUp(); sleep(1); button("2i-settings-scrolled")
+        app.open(URL(string: "noscroll://open/youtube")!); check(app.navigationBars["YouTube"].waitForExistence(timeout: 25), "web page"); sleep(8)
+        button("2j-web", open: true)
+    }
+    func test3Report() {
+        start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "Home"); app.buttons["Settings"].firstMatch.tap(); sleep(1); app.buttons["Home"].firstMatch.tap(); sleep(1)
+        bug.tap(); check(field.waitForExistence(timeout: 10), "the page"); shot("3a-empty")
+        let send = app.buttons["Send Report"]; check(!send.isEnabled, "Send is off with no text")
+        field.tap(); sleep(1); field.typeText("Too short"); check(!send.isEnabled, "Send is off with 9 characters")
+        field.typeText(". The Reels tab comes back after I open Instagram two times.")
+        check(send.isEnabled && send.isHittable, "Send is on, and in sight with the keyboard (\(send.frame), keyboard \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "none"))"); shot("3b-keyboard")
+        let mail = app.textFields["Email (optional)"]; app.swipeUp(); sleep(1); tap(mail); sleep(1); mail.typeText("test@example.com"); check(mail.isHittable, "the mail field is in sight with the keyboard (\(mail.frame))"); shot("3c-mail")
+        app.swipeDown(); app.swipeDown(); sleep(1); tap(app.buttons["Add Screenshot"]); sleep(5); shot("3d-picker")
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'")).allElementsBoundByIndex.filter { $0.isHittable }
+        say("photos in the picker: \(photo.count)")
+        if photo.isEmpty { try? app.debugDescription.write(toFile: env["SHOTS_DIR"]! + "/\(way)-picker.txt", atomically: true, encoding: .utf8) }
+        if let p = photo.first { p.tap(); sleep(1); if photo.count > 1 { photo[1].tap() }; sleep(1); shot("3e-picked") }
+        let add = app.buttons.matching(NSPredicate(format: "label == 'Add' OR label == 'Done'")).allElementsBoundByIndex.first { $0.isHittable }
+        if let add { add.tap() } else { try? app.debugDescription.write(toFile: env["SHOTS_DIR"]! + "/\(way)-picker-add.txt", atomically: true, encoding: .utf8) }
+        check(app.buttons["Remove Screenshot 1"].waitForExistence(timeout: 15), "the picture is on the page"); sleep(1); shot("3f-full")
+        app.swipeUp(); sleep(1); shot("3g-full-down")
+        send.tap(); check(app.staticTexts["Report sent"].waitForExistence(timeout: 20), "the report is sent"); shot("3h-sent")
+        app.buttons["Done"].firstMatch.tap(); sleep(1); check(bug.waitForExistence(timeout: 5) && !field.exists, "Done closes the page")
+        for (mode, url, words) in [("many", "http://127.0.0.1:8791/api/report?many", "That is a lot of reports"), ("offline", "http://127.0.0.1:9/api/report", "publik is not reachable")] {
+            app.terminate(); start(["PUBLIK_REPORT_URL": url]); check(bug.waitForExistence(timeout: 60), "Home"); bug.tap(); _ = field.waitForExistence(timeout: 10)
+            field.tap(); field.typeText("This text must stay here."); send.tap()
+            check(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 20), "\(mode): the failure has a sentence"); shot("3i-\(mode)")
+            check(field.value as? String == "This text must stay here.", "\(mode): the text stays"); closePage(mode); bug.tap(); _ = field.waitForExistence(timeout: 10)
+            check(field.value as? String == "This text must stay here.", "\(mode): the text stays after Close too")
+        }
+    }
+    func test4IconOpenApp() { start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "Home"); link("open app"); iconMenu("4-icon-open"); if field.exists { closePage("open app") } }
+    func test5IconClosedApp() { app.terminate(); sleep(2); iconMenu("5-icon-closed"); if field.exists { closePage("closed app") }; app.terminate(); sleep(2); link("closed app") }
+    /// The person throws the app out of the app switcher: iOS forgets the scene session.
+    func test6IconAfterSwipe() {
+        guard board.frame.height > 700 else { return say("no app switcher test on a phone with a home button") }
+        start(); sleep(4)
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)), withVelocity: 400, thenHoldForDuration: 1.2)
+        sleep(1); shot("6-switcher")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)), withVelocity: 1500, thenHoldForDuration: 0)
+        sleep(3); say("state after the swipe: \(app.state.rawValue) (1 = not running)"); iconMenu("6-icon-swiped")
+    }
+    // MARK: an update over 0.1.10
+    func testUa_old() { post("http://127.0.0.1:8787/api/v1/installs/claim"); start(); pastWelcome(); check(!bug.exists, "the old app has no button"); shot("Ua-old"); XCUIDevice.shared.press(.home); sleep(3) }
+    func testUb_iconIsTheFirstStart() { iconMenu("Ub-first-start-by-icon"); if field.exists { closePage("update, closed") } }
+    func testUc_normalStartThenIcon() {
+        start(); check(app.buttons["see details"].waitForExistence(timeout: 60), "the updated app shows Home"); button("Uc-home"); link("update, open app")
+        iconMenu("Uc-icon-open"); if field.exists { closePage("update, open") }
+        app.terminate(); sleep(2); iconMenu("Uc-icon-closed"); if field.exists { closePage("update, closed again") }
+        app.terminate(); sleep(2); link("update, closed app")
+    }
+}

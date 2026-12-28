@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import app.noscroll.BugButton
 import app.noscroll.PublikReport
+import app.noscroll.PublikUpdate
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +56,7 @@ class PublikGateView(private val activity: Activity) : PublikGateUI {
         )
     }
 
-    /** The view to put on screen: the bug button at the top right, and the page under it. */
+    /** The view to put on screen: the bug button at the top right, the card of an update, and the page under them. */
     val view: View = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(paper)
@@ -63,6 +64,7 @@ class PublikGateView(private val activity: Activity) : PublikGateUI {
             BugButton(activity, colors = paper to ink),
             LinearLayout.LayoutParams(dp(44), dp(44)).apply { gravity = Gravity.END; topMargin = dp(4); marginEnd = dp(12) },
         )
+        addView(PublikUpdate.Card(activity, false, ink)) // a sign-in that does not work can need the update
         addView(page, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
 

@@ -11,6 +11,7 @@ import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -28,6 +29,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.storage.StorageManager;
 import android.provider.Settings;
 import android.text.format.Formatter;
 import android.util.Log;
@@ -53,8 +55,10 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import org.json.JSONException;
@@ -68,7 +72,10 @@ public final class PublikUpdate {
     /** What happens now. ALLOW: the person must first allow this app to install apps. */
     public enum Step { NONE, READY, ALLOW, LOADING, INSTALLING, FAILED, UPDATED }
 
-    /** The app says true while something runs that must not stop: a recording, a call, an export, a text that is not sent. */
+    /**
+     * The app says true while something runs that must not stop: a recording, a call, an export, a text that is not sent.
+     * It runs on the main thread, at the press on Update and again directly before the app closes. So it must answer at once.
+     */
     public static BooleanSupplier busy = () -> false;
 
     private static final String TAG = "publik-update";
@@ -76,6 +83,8 @@ public final class PublikUpdate {
     private static final long HOUR = 60 * MINUTE;
     private static final long PAUSE = 12 * HOUR;
     private static final long LATER = 72 * HOUR;
+    /** A quiet install that did not come in this time: the card asks. */
+    private static final long WAITED = 48 * HOUR;
     /**
      * The app must be away for this time before a quiet install starts: a person who only reads a code in another app
      * comes back sooner. Android can freeze an app about 60 seconds after the person left it, so not longer.
@@ -143,7 +152,7 @@ public final class PublikUpdate {
             @Override public void onActivityResumed(Activity a) {
                 top = a;
                 resumed = true;
-                if (step == Step.ALLOW && allowed()) install(true); // back from the settings of Android
+                if (step == Step.ALLOW && allowed()) update(); // back from the settings of Android
                 changed();
             }
             @Override public void onActivityPaused(Activity a) { resumed = false; }
@@ -163,9 +172,10 @@ public final class PublikUpdate {
     /** The button "Update", and "Open settings" when Android must allow it first. */
     public static void update() {
         if (!on || offer == null || step == Step.LOADING || step == Step.INSTALLING) return;
-        text = null;
-        if (busy.getAsBoolean() || inCall()) {
-            text = app.getString(R.string.publik_update_busy, label());
+        text = mustStay();
+        if (text != null) {
+            step = Step.READY;
+            saved.edit().remove("wanted").apply();
         } else if (allowed()) {
             install(true);
             return;
@@ -234,7 +244,7 @@ public final class PublikUpdate {
         if (updated != null) return true;
         if (step == Step.NONE || offer == null && step != Step.FAILED) return false;
         if (step != Step.READY) return true;
-        return !refused() && !later(offer) && (always || !canBeQuiet() || metered());
+        return !refused() && !later(offer) && (always || text != null || !canBeQuiet() || metered() || waited());
     }
 
     public static Step step() { return updated != null ? Step.UPDATED : step; }
@@ -300,7 +310,7 @@ public final class PublikUpdate {
                 if (found != null && usable(found) == null) { found = null; say = R.string.publik_update_newest; }
             } catch (Refused e) {
                 Log.i(TAG, "refused: " + e.getMessage());
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 Log.i(TAG, "no answer: " + e.getClass().getSimpleName());
                 wait = e instanceof NoList ? HOUR : 0;
                 say = R.string.publik_update_unreachable;
@@ -320,6 +330,7 @@ public final class PublikUpdate {
                     if (!same || step != Step.ALLOW) step = newest == null ? Step.NONE : Step.READY;
                     text = null;
                     saved.edit().putString("list", newest == null ? null : json).apply();
+                    if (!same) saved.edit().putLong("since", System.currentTimeMillis()).apply();
                     if (newest != null) Log.i(TAG, "found " + newest.version);
                 }
                 answer = !person || newest != null ? null : unreachable ? app.getString(sentence) : app.getString(sentence, ownVersion());
@@ -338,11 +349,12 @@ public final class PublikUpdate {
         worker.execute(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             try {
+                if (full(o)) throw new IOException("no space");
                 fetch(o);
                 main.post(() -> { if (started == 0) away(AWAY); changed(); });
             } catch (Refused e) {
                 main.post(() -> refuse(o, e, say));
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 Log.i(TAG, "the quiet download stopped: " + e.getClass().getSimpleName());
             } finally {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT);
@@ -361,7 +373,7 @@ public final class PublikUpdate {
         if (started > 0 || offer == null || step != Step.READY && step != Step.ALLOW || refused() || later(offer) || !canBeQuiet() || !offer.file().exists()) return;
         // Late: Android froze the app and wakes it now, perhaps because the person comes back.
         if (SystemClock.uptimeMillis() - due > 10_000L) away(AWAY);
-        else if (calm() && ownScreens()) install(false);
+        else if (gone()) install(false);
         else away(5 * MINUTE);
     }
 
@@ -377,18 +389,31 @@ public final class PublikUpdate {
         changed();
         worker.execute(() -> {
             try {
+                if (full(o)) throw new IOException("no space");
                 File file = fetch(o);
                 checkApp(file);
                 main.post(() -> { step = Step.INSTALLING; changed(); });
-                give(file, o);
+                give(file, o, person);
                 main.post(() -> { main.removeCallbacks(giveUp); main.postDelayed(giveUp, 90_000L); });
+            } catch (NotNow e) {
+                main.post(() -> notNow(e.getMessage()));
             } catch (Refused e) {
                 main.post(() -> refuse(o, e, person));
             } catch (IOException | RuntimeException e) {
                 Log.i(TAG, "the update stopped: " + e);
-                main.post(() -> stopped(R.string.publik_update_stopped));
+                int why = full(o) ? R.string.publik_update_full : R.string.publik_update_stopped;
+                main.post(() -> stopped(why));
             }
         });
+    }
+
+    /** Something began after the press on Update, or the person came back during a quiet install. The file stays here. */
+    private static void notNow(String why) {
+        Log.i(TAG, "not now");
+        stopped(0);
+        if (pressed) text = why;
+        if (started == 0) away(5 * MINUTE);
+        changed();
     }
 
     /** The file is not the right one. This version stays quiet until publik names another file. */
@@ -417,7 +442,7 @@ public final class PublikUpdate {
 
     /** Not on the main thread. The file goes to Android only when its bytes are still the right ones. */
     @SuppressLint("RequestInstallPackagesPolicy")
-    private static void give(File file, Offer o) throws IOException {
+    private static void give(File file, Offer o, boolean person) throws IOException {
         dropSessions();
         PackageInstaller installer = app.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -433,9 +458,19 @@ public final class PublikUpdate {
             }
             saved.edit().putString("installed", new JSONObject().put("code", archive(file).code).put("version", o.version).put("notes", o.notes).toString()).commit();
             int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
-            session.commit(PendingIntent.getBroadcast(app, id, new Intent(app, Answer.class), flags).getIntentSender());
+            IntentSender to = PendingIntent.getBroadcast(app, id, new Intent(app, Answer.class), flags).getIntentSender();
+            // Android can close the app from here on. The question and the commit are one step on the main thread, so nothing begins between them.
+            FutureTask<String> last = new FutureTask<>(() -> {
+                String stay = person ? mustStay() : gone() ? null : "";
+                if (stay == null) session.commit(to);
+                return stay;
+            });
+            main.post(last);
+            String why = last.get();
+            if (why != null) throw new NotNow(why);
             Log.i(TAG, "gave " + o.version + " to Android");
-        } catch (JSONException e) {
+        } catch (JSONException | InterruptedException | ExecutionException e) {
+            drop(id);
             throw new IOException(e);
         } catch (IOException | RuntimeException e) {
             drop(id);
@@ -467,7 +502,8 @@ public final class PublikUpdate {
             if (question) drop(intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, 0)); // nobody is here to answer
             // A quiet install that did not work: from now on the card asks for this version.
             if (!pressed && offer != null) saved.edit().putString("asks", offer.sha256).apply();
-            stopped(question || status == PackageInstaller.STATUS_FAILURE_ABORTED ? 0 : R.string.publik_update_failed);
+            stopped(question || status == PackageInstaller.STATUS_FAILURE_ABORTED ? 0
+                    : status == PackageInstaller.STATUS_FAILURE_STORAGE ? R.string.publik_update_full : R.string.publik_update_failed);
         }
     }
 
@@ -527,6 +563,10 @@ public final class PublikUpdate {
     }
 
     private static final class NoList extends IOException {}
+
+    private static final class NotNow extends IOException {
+        NotNow(String why) { super(why); }
+    }
 
     private static Offer usable(Offer o) {
         return o != null && newer(o.version, ownVersion()) && (o.code == 0 || o.code > ownCode()) && o.minSdk <= Build.VERSION.SDK_INT ? o : null;
@@ -667,6 +707,18 @@ public final class PublikUpdate {
         if (files != null) for (File f : files) if (o == null || !f.equals(o.file())) f.delete();
     }
 
+    /** true: no room for the download and for the copy that Android makes of it. Not on the main thread. */
+    private static boolean full(Offer o) {
+        long free = app.getCacheDir().getUsableSpace();
+        if (Build.VERSION.SDK_INT >= 26) {
+            try { // Android keeps a part of the storage free, and its installer obeys that.
+                StorageManager disk = (StorageManager) app.getSystemService(Context.STORAGE_SERVICE);
+                free = Math.min(free, disk.getAllocatableBytes(disk.getUuidForPath(app.getCacheDir())));
+            } catch (IOException | RuntimeException e) { /* then only the free bytes count */ }
+        }
+        return free < (o.file().exists() ? 1 : 2) * o.size;
+    }
+
     /** Only a debuggable build can ask another server: adb shell setprop debug.publik.update http://10.0.2.2:8787 */
     private static String testAddress() {
         if ((app.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) return null;
@@ -685,6 +737,9 @@ public final class PublikUpdate {
     private static boolean later(Offer o) {
         return o.version.equals(saved.getString("later", null)) && System.currentTimeMillis() < saved.getLong("laterUntil", 0);
     }
+
+    /** The person did not get this version for two days, for example because the app never stayed away for 45 seconds. */
+    private static boolean waited() { return Math.abs(System.currentTimeMillis() - saved.getLong("since", 0)) > WAITED; }
 
     private static boolean refused() { return offer != null && offer.sha256.equals(saved.getString("refused", null)); }
 
@@ -713,11 +768,24 @@ public final class PublikUpdate {
         return audio != null && audio.getMode() != AudioManager.MODE_NORMAL;
     }
 
+    /** Any sound and any open microphone: Android does not say which app it is. */
+    private static boolean sound() {
+        AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+        return audio != null && (audio.isMusicActive() || !audio.getActiveRecordingConfigurations().isEmpty());
+    }
+
+    /** Why the app must not close now, as a sentence for the card. null: a person who pressed Update can have it. */
+    private static String mustStay() {
+        if (busy.getAsBoolean() || inCall()) return app.getString(R.string.publik_update_busy, label());
+        return sound() ? app.getString(R.string.publik_update_sound) : null;
+    }
+
+    /** The person is away and nothing runs: the app can close with no question. */
+    private static boolean gone() { return started == 0 && SystemClock.uptimeMillis() >= due && calm() && ownScreens(); }
+
     /** No call, no recording, no sound, no work of the app that Android shows in a notification. */
     private static boolean calm() {
-        if (busy.getAsBoolean() || inCall()) return false;
-        AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
-        if (audio != null && (audio.isMusicActive() || !audio.getActiveRecordingConfigurations().isEmpty())) return false;
+        if (mustStay() != null) return false;
         ActivityManager tasks = (ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
         for (ActivityManager.RunningServiceInfo s : tasks.getRunningServices(100)) {
             if (s.foreground && s.service.getPackageName().equals(app.getPackageName())) return false;

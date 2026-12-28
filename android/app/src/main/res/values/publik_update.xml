@@ -15,6 +15,8 @@
     <string name="publik_update_failed">The update did not work. Nothing changed.</string>
     <string name="publik_update_mobile_data">The download uses %1$s of mobile data.</string>
     <string name="publik_update_busy">Something in %1$s is not finished, for example a recording, a call or a report. Finish it first. Then press Update.</string>
+    <string name="publik_update_sound">Sound plays, or the microphone is in use. Stop it first. Then press Update.</string>
+    <string name="publik_update_full">This phone does not have enough free storage. Make space, then press Update.</string>
     <!-- For the settings page of the app. -->
     <string name="publik_update_title">Updates</string>
     <string name="publik_update_check">Check for updates</string>

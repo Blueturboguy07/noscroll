@@ -193,7 +193,12 @@ public final class PublikUpdate {
 
     /** The button "OK" of "Updated to X" and of a failure. */
     public static void ok() {
-        if (updated != null) updated = null; else if (step == Step.FAILED) step = offer == null ? Step.NONE : Step.READY;
+        if (updated != null) {
+            updated = null;
+            saved.edit().remove("installed").apply();
+        } else if (step == Step.FAILED) {
+            step = offer == null ? Step.NONE : Step.READY;
+        }
         changed();
     }
 

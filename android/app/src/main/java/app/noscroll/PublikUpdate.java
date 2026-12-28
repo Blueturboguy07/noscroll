@@ -900,8 +900,9 @@ public final class PublikUpdate {
 
         private void draw() {
             boolean show = visible(always);
-            // A new card does not appear during a recording, a call or sound.
-            if (show && getVisibility() != VISIBLE && !always && step() == Step.READY && !calm()) show = false;
+            // A new card does not appear during a recording, a call or sound. An answer to a press on Update (`text`) does:
+            // Android 11 closes the app when the person allows it to install apps, so this card can be a new one.
+            if (show && getVisibility() != VISIBLE && !always && step() == Step.READY && text == null && !calm()) show = false;
             setVisibility(show ? VISIBLE : GONE);
             if (!show) return;
             Step now = step();

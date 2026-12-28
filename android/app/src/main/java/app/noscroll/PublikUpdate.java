@@ -78,6 +78,18 @@ public final class PublikUpdate {
      */
     public static BooleanSupplier busy = () -> false;
 
+    /**
+     * The app says true while the sound and the microphone that Android reports are its own, and nobody hears or keeps them.
+     * A studio, for example, holds them open from its start. Then only `busy` counts, and not the sound.
+     */
+    public static BooleanSupplier ownSound = () -> false;
+
+    /**
+     * An app with a web view sets it to true before start(): its page comes later than the app, and until then `busy` is true.
+     * So the module cannot ask, and cannot go on after the settings of Android. It does both at the first free().
+     */
+    public static boolean late;
+
     private static final String TAG = "publik-update";
     private static final long MINUTE = 60_000L;
     private static final long HOUR = 60 * MINUTE;
@@ -152,7 +164,7 @@ public final class PublikUpdate {
             @Override public void onActivityResumed(Activity a) {
                 top = a;
                 resumed = true;
-                if (step == Step.ALLOW && allowed()) update(); // back from the settings of Android
+                if (step == Step.ALLOW && allowed() && !late) update(); // back from the settings of Android
                 changed();
             }
             @Override public void onActivityPaused(Activity a) { resumed = false; }
@@ -165,6 +177,15 @@ public final class PublikUpdate {
 
     /** false: the app came from a store. Then show no settings for updates. */
     public static boolean offered() { return on; }
+
+    /** An app with a web view calls it each time when its page has become free. What had to wait for the page goes on. */
+    public static void free() {
+        late = false;
+        if (!on || started == 0) return;
+        if (step == Step.ALLOW && allowed()) update();
+        ask(false);
+        prepare();
+    }
 
     /** The button "Check for updates". The answer comes in line() and on the card. */
     public static void check() { ask(true); }
@@ -270,7 +291,7 @@ public final class PublikUpdate {
     /** For an app with a web view: everything that its own card and its own settings page need. */
     public static JSONObject state() {
         try {
-            return new JSONObject().put("offered", on).put("card", visible(false)).put("step", step().name().toLowerCase(Locale.ROOT))
+            return new JSONObject().put("offered", on).put("card", visible(false)).put("settings", visible(true)).put("step", step().name().toLowerCase(Locale.ROOT))
                     .put("title", title()).put("detail", detail()).put("progress", progress).put("line", line())
                     .put("version", offer == null ? JSONObject.NULL : offer.version)
                     .put("automatic", automatic()).put("automaticDetail", automaticDetail());
@@ -770,6 +791,7 @@ public final class PublikUpdate {
 
     /** Any sound and any open microphone: Android does not say which app it is. */
     private static boolean sound() {
+        if (ownSound.getAsBoolean()) return false;
         AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
         return audio != null && (audio.isMusicActive() || !audio.getActiveRecordingConfigurations().isEmpty());
     }

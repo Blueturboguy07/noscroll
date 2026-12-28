@@ -228,13 +228,13 @@ public final class PublikUpdate {
 
     public static void unlisten(Runnable run) { listeners.remove(run); }
 
-    /** true: show the card. `always` is for the settings page: "Later" does not hide it there. */
+    /** true: show the card. `always` is for the settings page: the card is there also when no question is needed. */
     public static boolean visible(boolean always) {
         if (!on) return false;
         if (updated != null) return true;
         if (step == Step.NONE || offer == null && step != Step.FAILED) return false;
-        if (step != Step.READY || always && !refused()) return true;
-        return !refused() && !later(offer) && !(canBeQuiet() && !metered());
+        if (step != Step.READY) return true;
+        return !refused() && !later(offer) && (always || !canBeQuiet() || metered());
     }
 
     public static Step step() { return updated != null ? Step.UPDATED : step; }
@@ -253,7 +253,7 @@ public final class PublikUpdate {
         if (step == Step.INSTALLING) return app.getString(R.string.publik_update_closes, label());
         if (text != null) return text;
         if (step != Step.READY || offer == null) return "";
-        if (offer.file().exists() || !metered()) return offer.notes;
+        if (offer.file().exists() || !metered() || !online()) return offer.notes;
         return (offer.notes + "\n" + app.getString(R.string.publik_update_mobile_data, Formatter.formatShortFileSize(app, offer.size))).trim();
     }
 
@@ -697,6 +697,12 @@ public final class PublikUpdate {
         return Build.VERSION.SDK_INT < 26 || app.getPackageManager().canRequestPackageInstalls();
     }
 
+    private static boolean online() {
+        ConnectivityManager net = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+        return net != null && net.getActiveNetwork() != null;
+    }
+
+    /** Also true while there is no network. */
     private static boolean metered() {
         ConnectivityManager net = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
         return net == null || net.isActiveNetworkMetered();

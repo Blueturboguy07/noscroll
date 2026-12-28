@@ -3,6 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- PublikUpdate.java: updates from publikhq.com. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <application
         android:name=".NoScrollApp"
         android:allowBackup="false"
@@ -44,6 +49,9 @@
             android:label="@string/publik_report_a_bug"
             android:taskAffinity=""
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Android's answer to an update (PublikUpdate.java). -->
+        <receiver android:name=".PublikUpdate$Answer" android:exported="false" />
 
         <!-- Optional gate mode: Sign in with publik from the Status screen. -->
         <activity

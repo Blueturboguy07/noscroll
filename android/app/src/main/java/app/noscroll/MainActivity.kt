@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(bar, LinearLayout.LayoutParams(fill, wrap))
+                addView(PublikUpdate.Card(context, false), LinearLayout.LayoutParams(fill, wrap))
                 addView(webView, LinearLayout.LayoutParams(fill, 0, 1f))
             },
         )

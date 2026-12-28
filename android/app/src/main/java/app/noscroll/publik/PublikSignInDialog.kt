@@ -45,6 +45,12 @@ class PublikSignInDialog(
     private var reachedDone = false
     private var ended = false
 
+    companion object {
+        /** True while the person signs in. An update waits for the end. */
+        @Volatile var isOpen = false
+            private set
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun show() {
         webView.settings.apply {
@@ -143,6 +149,7 @@ class PublikSignInDialog(
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dialog.show()
+        isOpen = true
         load()
     }
 
@@ -168,6 +175,7 @@ class PublikSignInDialog(
     }
 
     private fun close() {
+        isOpen = false
         try { dialog.dismiss() } catch (e: IllegalArgumentException) { /* the window is gone already */ }
         webView.stopLoading()
         webView.destroy()

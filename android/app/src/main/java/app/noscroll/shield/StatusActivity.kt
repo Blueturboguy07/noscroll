@@ -22,6 +22,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import app.noscroll.BugButton
 import app.noscroll.MainActivity
 import app.noscroll.PublikReport
+import app.noscroll.PublikUpdate
 import app.noscroll.R
 import app.noscroll.publik.Publik
 import app.noscroll.publik.PublikSignInActivity
@@ -48,7 +49,8 @@ import kotlinx.coroutines.launch
  * distinguishable at a glance.
  *
  * It is also the app's settings screen for publik: "Sign in with publik" (optional gate mode),
- * "Sign out", "Count app use" and "Delete account".
+ * "Sign out", "Count app use" and "Delete account". And for updates (PublikUpdate.java): "Check for updates"
+ * and "Update automatically".
  */
 class StatusActivity : Activity() {
 
@@ -59,6 +61,9 @@ class StatusActivity : Activity() {
     private lateinit var restrictedDetail: TextView
     private lateinit var appInfoButton: Button
     private lateinit var ruleWarning: TextView
+    private lateinit var updateLine: TextView
+    private lateinit var updateDetail: TextView
+    private val updateChanged = Runnable { refreshUpdate() }
     private lateinit var publikStatus: TextView
     private lateinit var signInButton: Button
     private lateinit var signOutButton: Button
@@ -151,12 +156,46 @@ class StatusActivity : Activity() {
         }
         root.addView(ruleWarning)
 
+        if (PublikUpdate.offered()) addUpdateRows(root)
         addPublikRows(root)
 
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
+    private fun addUpdateRows(root: LinearLayout) {
+        root.addView(TextView(this).apply {
+            text = getString(R.string.publik_update_title)
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 48, 0, 16)
+        })
+        updateLine = TextView(this).apply { textSize = 16f; setPadding(0, 0, 0, 12) }
+        root.addView(updateLine)
+        root.addView(PublikUpdate.Card(this, true))
+        root.addView(Button(this).apply {
+            text = getString(R.string.publik_update_check)
+            setOnClickListener { PublikUpdate.check() }
+        })
+        root.addView(Switch(this).apply {
+            text = getString(R.string.publik_update_automatic)
+            textSize = 16f
+            setPadding(0, 12, 0, 12)
+            isChecked = PublikUpdate.automatic()
+            setOnCheckedChangeListener { _: CompoundButton, checked: Boolean -> PublikUpdate.setAutomatic(checked) }
+        })
+        updateDetail = TextView(this).apply { textSize = 13f; setPadding(0, 4, 0, 16) }
+        root.addView(updateDetail)
+        PublikUpdate.listen(updateChanged)
+        refreshUpdate()
+    }
+
+    private fun refreshUpdate() {
+        updateLine.text = PublikUpdate.line()
+        updateDetail.text = PublikUpdate.automaticDetail()
+    }
+
     override fun onDestroy() {
+        PublikUpdate.unlisten(updateChanged)
         scope.cancel()
         super.onDestroy()
     }

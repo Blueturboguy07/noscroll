@@ -366,6 +366,13 @@ import PhotosUI
         stepSeen()
         stepPage?.presentingViewController?.dismiss(animated: true) { if send { present() } }
     }
+    /// For a link or a widget that opens another page: an open step goes away first, not seen, and `then` runs. `ready: false` until then, so the step comes again later.
+    static func stepAside(then: @escaping () -> Void) {
+        guard let page = stepPage, let parent = page.presentingViewController else { return then() }
+        if page.isBeingPresented || page.isBeingDismissed { return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { stepAside(then: then) } }
+        page.aside = true
+        parent.dismiss(animated: false, completion: then)
+    }
 
     /// The picker runs outside of the app, so it needs no photo permission.
     fileprivate static func pick() {
@@ -480,6 +487,7 @@ private final class ReportPage: UIHostingController<ReportView> {
 
 /// The step with the keys of a hardware keyboard: Escape and Return do the same as "Got It".
 private final class StepPage: UIHostingController<FeedbackStep> {
+    var aside = false
     override var canBecomeFirstResponder: Bool { true }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -487,7 +495,7 @@ private final class StepPage: UIHostingController<FeedbackStep> {
     }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        if isBeingDismissed { PublikReport.stepSeen() } // iPad: a touch outside of the card, or a swipe down
+        if isBeingDismissed, !aside { PublikReport.stepSeen() } // iPad: a touch outside of the card, or a swipe down
     }
     override var keyCommands: [UIKeyCommand]? {
         [UIKeyCommand.inputEscape, "\r"].map {

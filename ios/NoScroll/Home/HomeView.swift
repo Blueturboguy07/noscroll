@@ -44,7 +44,8 @@ struct HomeView: View {
         }
         // A widget tap lands here: select that service and open it straight
         // away, so the shortcut is one tap rather than two.
-        .onChange(of: state.pendingService) { _, id in openPending(id) }
+        // The step "Found a bug? Have an idea?" can lie over Home: nothing opens under it.
+        .onChange(of: state.pendingService) { _, id in if id != nil { PublikReport.stepAside { openPending(id) } } }
         // A tap that came while Sign in with publik was on screen is already set.
         .onAppear { openPending(state.pendingService); PublikReport.page("Home") }
     }

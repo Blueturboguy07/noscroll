@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- A MODEL of Instagram's phone web site for the tests: no picture, no account, no internet. It has the addresses
+     and the structure that matter to NoScroll:
+       /                     the feed: two posts, each an <article>
+       /p/<id>/              one post, one <article>, higher than the screen; the page itself scrolls
+       /p/<id>/comments/     from the post: a sheet (role=dialog) over it, with its own scrolling.
+                             From the feed, and when it is loaded: a page of comments; the page itself scrolls
+       /reel/<id>/           the player of Reels: a box with its own scrolling, one video per screen, no <article>.
+                             Its comments are a sheet too, and the address stays the same
+     Taken from the public pages (Dec 2026): the <article> and the page that scrolls on /p/, the <video> with no
+     <article> on /reel/, the sheet with role=dialog, the address of the comments. The comments themselves need an
+     account, so their layout is a guess. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Model</title>
+<style>
+  body { margin: 0; font: 17px/1.4 system-ui, sans-serif; }
+  button { font: inherit; padding: 12px 16px; margin: 6px 12px; }
+  h1, p { margin: 12px; }
+  article { border-bottom: 1px solid #ccc; }
+  .photo { height: 320px; background: #cde; }
+  article.long .photo { height: 700px; }
+  .sheet { position: fixed; inset: 30% 0 0 0; background: #fff; border-top: 2px solid #888; display: flex; flex-direction: column; }
+  .sheet .list { overflow-y: auto; flex: 1; }
+  .player { height: 100vh; overflow-y: scroll; scroll-snap-type: y mandatory; }
+  .player > div { height: 100vh; scroll-snap-align: start; background: #dfd; }
+  .player video { width: 100%; height: 40vh; background: #898; display: block; }
+</style>
+</head>
+<body>
+<main></main>
+<script>
+const main = document.querySelector('main');
+let sheet = null;
+const go = (path) => { history.pushState({ from: location.pathname }, '', path); draw(); };
+const comments = () => Array.from({ length: 60 }, (_, i) => `<p>Comment ${i + 1}</p>`).join('') + '<p>Last comment</p>';
+const post = (id, long) => `<article class="${long ? 'long' : ''}"><p>Post ${id}</p>
+  <button data-go="${long ? `/p/${id}/comments/` : `/p/${id}/`}">${long ? 'View all comments' : `Open post ${id}`}</button>
+  <div class="photo"></div><p>Caption of ${id}</p></article>`;
+
+function openSheet() {
+  sheet = document.createElement('div');
+  sheet.className = 'sheet';
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-label', 'Comments');
+  sheet.innerHTML = `<h1>Comments</h1><div class="list">${comments()}</div><input aria-label="Add a comment">`;
+  document.body.append(sheet);
+}
+
+function draw() {
+  const path = location.pathname;
+  sheet?.remove();
+  sheet = null;
+  let m;
+  if ((m = /^\/p\/([^/]+)\/comments\/$/.exec(path))) {
+    if (history.state?.from === `/p/${m[1]}/`) openSheet();
+    else main.innerHTML = `<h1>Comments page</h1>${comments()}`;
+  } else if ((m = /^\/p\/([^/]+)\/$/.exec(path))) {
+    main.innerHTML = `<h1>Post page</h1>${post(m[1], true)}<button data-go="/">Home page</button><p>End of the post</p>`;
+  } else if (/^\/reel\/[^/]+\/$/.test(path)) {
+    main.innerHTML = `<div class="player">${[1, 2, 3].map((n) => `<div><p>Reel ${n}</p><video></video><button data-sheet>Reel comments</button></div>`).join('')}</div>`;
+  } else {
+    main.innerHTML = `<h1>Feed page</h1><button data-go="/p/AAA/comments/">Comments of AAA</button>
+      <button data-go="/reel/RRR/">Open reel</button>${post('AAA')}${post('BBB')}`;
+  }
+}
+addEventListener('popstate', draw);
+addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b?.dataset.go) go(b.dataset.go);
+  // Inside the player, as a child of it: at its end the sheet hands the finger on to the player.
+  else if (b && 'sheet' in b.dataset) { openSheet(); b.parentElement.append(sheet); }
+});
+draw();
+</script>
+</body>
+</html>

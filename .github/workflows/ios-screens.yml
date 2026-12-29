@@ -1,11 +1,18 @@
 # Screens of the app on a 13-inch iPad, an 11-inch iPad and an iPhone (ios/UITests), in the
 # Simulator, against a fake publik. The screenshots are the artifacts screens-<device>.
+# web-page: comments, Reels and the way back in, on iOS 26 and iOS 27, against a model of Instagram
+# (no internet, no account). The screenshots are the artifacts web-page-<ios>.
 name: iOS screens
 
 on:
   pull_request:
     branches: [signin-gate, main]
   workflow_dispatch:
+    inputs:
+      screens:
+        description: Walk all the screens too (not only web-page)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -15,6 +22,7 @@ env:
 
 jobs:
   screens:
+    if: github.event_name != 'workflow_dispatch' || inputs.screens
     name: screens-${{ matrix.id }}
     runs-on: macos-26
     timeout-minutes: 45
@@ -59,6 +67,7 @@ jobs:
           TEST_RUNNER_SHOTS_DIR="$PWD/shots" xcodebuild test \
             -project ios/NoScroll.xcodeproj -scheme NoScrollUITests -configuration Debug \
             -destination "id=$UDID" -parallel-testing-enabled NO \
+            -only-testing:NoScrollUITests/ScreensUITests \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO > xcodebuild.log 2>&1 \
             || { grep -E "error:|failed|Failing|XCTAssert" xcodebuild.log | tail -n 40; exit 1; }
           grep -E "Test Case|TEST" xcodebuild.log | tail -n 5
@@ -78,4 +87,60 @@ jobs:
             shots
             xcodebuild.log
             fake-publik.log
+          retention-days: 30
+
+  web-page:
+    name: web-page-${{ matrix.id }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: ios26, runner: macos-26 }
+          - { id: ios27, runner: xcode-27 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick and boot the Simulator (the newest iOS, a normal iPhone)
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -I -c '
+          import json, re, sys
+          devices = json.load(sys.stdin)["devices"]
+          number = lambda runtime: [int(n) for n in re.findall(r"\d+", runtime.split(".iOS-")[-1])]
+          for runtime in sorted((r for r in devices if ".iOS-" in r), key=number, reverse=True):
+              for d in devices[runtime]:
+                  if re.fullmatch(r"iPhone \d+( Pro)?", d["name"]):
+                      print(d["udid"]); sys.exit(0)
+          sys.exit("no iPhone simulator")')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep -E -- "-- iOS|$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Add the UI test target (on this runner only)
+        run: |
+          ruby -e 'require "xcodeproj"' || sudo gem install xcodeproj --no-document
+          ruby ios/UITests/add-target.rb
+
+      - name: Comments, Reels and the way back in
+        run: |
+          mkdir -p "$PWD/shots"
+          LOG="$PWD/fake-instagram.log" .github/scripts/serve-instagram-model.sh "$UDID"
+          TEST_RUNNER_SHOTS_DIR="$PWD/shots" xcodebuild test \
+            -project ios/NoScroll.xcodeproj -scheme NoScrollUITests -configuration Debug \
+            -destination "id=$UDID" -parallel-testing-enabled NO \
+            -only-testing:NoScrollUITests/WebPageUITests \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO PUBLIK_GATE_MODE=optional > xcodebuild.log 2>&1 \
+            || { grep -E "error:|failed|passed|Failing|XCTAssert" xcodebuild.log | tail -n 60; exit 1; }
+          grep -E "Test Case|TEST" xcodebuild.log | tail -n 20
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-page-${{ matrix.id }}
+          path: |
+            shots
+            xcodebuild.log
+            fake-instagram.log
           retention-days: 30

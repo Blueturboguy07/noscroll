@@ -29,6 +29,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("content-type", "text/html; charset=utf-8")
         self.send_header("content-length", str(len(PAGE)))
+        self.send_header("cache-control", "no-store")  # as Instagram: a page never comes from the cache of the phone
         self.end_headers()
         self.wfile.write(PAGE)
 

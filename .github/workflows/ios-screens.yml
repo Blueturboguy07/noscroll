@@ -161,4 +161,5 @@ jobs:
             xcodebuild.log
             xcodebuild-white.log
             fake-instagram.log
+            ended.log
           retention-days: 30

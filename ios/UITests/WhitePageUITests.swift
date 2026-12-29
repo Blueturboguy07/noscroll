@@ -16,6 +16,7 @@ final class WhitePageUITests: XCTestCase {
     }
 
     override func tearDown() {
+        sleep(2) // the words of a page are there before it is drawn
         save("end-\(name.filter(\.isLetter))")
         write("", to: "trouble")
     }

@@ -19,7 +19,7 @@ printf '127.0.0.1 www.instagram.com instagram.com\n::1 www.instagram.com instagr
 sudo dscacheutil -flushcache
 sudo killall -HUP mDNSResponder || true
 
-sudo nohup python3 "$HERE/fake-instagram.py" "$HERE/../../ios/UITests/instagram-model.html" "$DIR/site.pem" "$DIR/site.key" \
+sudo nohup python3 "$HERE/fake-instagram.py" "$HERE/../../ios/UITests/instagram-model.html" "$DIR/site.pem" "$DIR/site.key" "${TROUBLE:-}" \
   > "${LOG:-fake-instagram.log}" 2>&1 &
 for _ in $(seq 40); do
   if curl -s --cacert ca.pem https://www.instagram.com/ | grep -q "A MODEL of Instagram"; then

@@ -3,6 +3,8 @@ package app.noscroll.web
 import android.content.Context
 import android.util.Log
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import app.noscroll.BuildConfig
@@ -33,7 +35,7 @@ object EngineInjector {
      * first switch, since `existing as? WrappedWebViewClient` would then
      * always be null.
      */
-    fun install(context: Context, webView: WebView, wrapped: WrappedWebViewClient, service: String) {
+    fun install(context: Context, webView: WebView, page: PageFrame, wrapped: WrappedWebViewClient, service: String) {
         val engine = context.assets.open(ENGINE_ASSET).bufferedReader().use { it.readText() }
         val bundle = loadBundle(context, service)
 
@@ -52,16 +54,23 @@ object EngineInjector {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 view?.evaluateJavascript(bootstrap, null)
+                page.pageStarted()
             }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (request?.isForMainFrame == true) page.pageFailed(request.url.toString())
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) = page.pageVisible()
 
             override fun shouldInterceptRequest(
                 view: WebView?,
-                request: android.webkit.WebResourceRequest?,
+                request: WebResourceRequest?,
             ) = wrapped.shouldInterceptRequest(view, request)
 
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
-                request: android.webkit.WebResourceRequest?,
+                request: WebResourceRequest?,
             ) = wrapped.shouldOverrideUrlLoading(view, request)
         }
     }

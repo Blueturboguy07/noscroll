@@ -16,6 +16,7 @@ import app.noscroll.shield.AccessibilityStatus
 import app.noscroll.shield.ShieldSettings
 import app.noscroll.shield.StatusActivity
 import app.noscroll.web.EngineInjector
+import app.noscroll.web.PageFrame
 import app.noscroll.web.SessionCookieJar
 import app.noscroll.web.WrappedWebViewClient
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ private fun serviceLabel(service: String) = if (service == "youtube") "YouTube" 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var page: PageFrame
     private lateinit var wrappedClient: WrappedWebViewClient
     private lateinit var cookieJar: SessionCookieJar
     private lateinit var settings: ShieldSettings
@@ -105,6 +107,7 @@ class MainActivity : AppCompatActivity() {
             webViewClient = wrappedClient
             addJavascriptInterface(EngineInjector.Bridge(), "NoScrollAndroid")
         }
+        page = PageFrame(this, webView)
 
         switchServiceButton = Button(this).apply {
             isAllCaps = false
@@ -141,7 +144,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 addView(bar, LinearLayout.LayoutParams(fill, wrap))
                 addView(PublikUpdate.Card(context, false), LinearLayout.LayoutParams(fill, wrap))
-                addView(webView, LinearLayout.LayoutParams(fill, 0, 1f))
+                addView(page, LinearLayout.LayoutParams(fill, 0, 1f))
             },
         )
 
@@ -160,8 +163,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadService(service: String) {
         switchServiceButton.text = getString(R.string.switch_service_button, serviceLabel(otherService(service)))
-        EngineInjector.install(this, webView, wrappedClient, service)
-        webView.loadUrl(homeUrl(service))
+        EngineInjector.install(this, webView, page, wrappedClient, service)
+        page.load(homeUrl(service))
         PublikReport.page(serviceLabel(service))
     }
 
@@ -179,7 +182,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         labelStatusButton()
-        if (::webView.isInitialized) PublikReport.page(serviceLabel(currentService))
+        if (::page.isInitialized) {
+            PublikReport.page(serviceLabel(currentService))
+            page.tryAgain()
+        }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

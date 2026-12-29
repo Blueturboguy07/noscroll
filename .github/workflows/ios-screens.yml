@@ -1,7 +1,7 @@
 # Screens of the app on a 13-inch iPad, an 11-inch iPad and an iPhone (ios/UITests), in the
 # Simulator, against a fake publik. The screenshots are the artifacts screens-<device>.
-# web-page: comments, Reels and the way back in, on iOS 26 and iOS 27, against a model of Instagram
-# (no internet, no account). The screenshots are the artifacts web-page-<ios>.
+# web-page: pages that do not load, comments, Reels and the way back in, on iOS 26 and iOS 27, against a
+# model of Instagram (no internet, no account). The screenshots are the artifacts web-page-<ios>.
 name: iOS screens
 
 on:
@@ -92,7 +92,7 @@ jobs:
   web-page:
     name: web-page-${{ matrix.id }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -123,10 +123,27 @@ jobs:
           ruby -e 'require "xcodeproj"' || sudo gem install xcodeproj --no-document
           ruby ios/UITests/add-target.rb
 
-      - name: Comments, Reels and the way back in
+      # First: the app itself makes the first web view of this fresh Simulator, where a page stayed white.
+      - name: A page that does not load
         run: |
           mkdir -p "$PWD/shots"
-          LOG="$PWD/fake-instagram.log" .github/scripts/serve-instagram-model.sh "$UDID"
+          LOG="$PWD/fake-instagram.log" TROUBLE="$PWD/shots/trouble" .github/scripts/serve-instagram-model.sh "$UDID"
+          (while sleep 1; do
+            [ -f shots/end-process ] && pkill -9 -f 'WebKit\.WebContent|WebContentExtension' && date && rm shots/end-process
+          done) > ended.log 2>&1 &
+          TEST_RUNNER_SHOTS_DIR="$PWD/shots" xcodebuild test \
+            -project ios/NoScroll.xcodeproj -scheme NoScrollUITests -configuration Debug \
+            -destination "id=$UDID" -parallel-testing-enabled NO \
+            -only-testing:NoScrollUITests/WhitePageUITests \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO PUBLIK_GATE_MODE=optional > xcodebuild-white.log 2>&1 \
+            || { grep -E "error:|failed|passed|Failing|XCTAssert" xcodebuild-white.log | tail -n 60; exit 1; }
+          grep -E "Test Case|TEST" xcodebuild-white.log | tail -n 20
+
+      - name: Comments, Reels and the way back in
+        if: success() || failure()
+        run: |
+          rm -f shots/trouble
+          xcrun simctl openurl "$UDID" https://www.instagram.com/ && sleep 20 # Safari warms the web engine up
           TEST_RUNNER_SHOTS_DIR="$PWD/shots" xcodebuild test \
             -project ios/NoScroll.xcodeproj -scheme NoScrollUITests -configuration Debug \
             -destination "id=$UDID" -parallel-testing-enabled NO \
@@ -142,5 +159,6 @@ jobs:
           path: |
             shots
             xcodebuild.log
+            xcodebuild-white.log
             fake-instagram.log
           retention-days: 30

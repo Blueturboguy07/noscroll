@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
 
     private var currentService = "instagram"
     private var signedIn = false
+    private var pageEnded = false // the process of the page, while the app was in the background
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,6 +120,7 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(EngineInjector.Bridge(), "NoScrollAndroid")
         }
         page = PageFrame(this, webView)
+        page.onProcessEnd = { if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) recreate() else pageEnded = true }
 
         switchServiceButton = Button(this).apply {
             isAllCaps = false
@@ -192,6 +194,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (pageEnded) {
+            pageEnded = false
+            recreate()
+            return
+        }
         if (signedIn && !::webView.isInitialized) enter()
         labelStatusButton()
         if (::page.isInitialized) {

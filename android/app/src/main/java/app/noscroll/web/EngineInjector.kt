@@ -3,6 +3,7 @@ package app.noscroll.web
 import android.content.Context
 import android.util.Log
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -62,6 +63,12 @@ object EngineInjector {
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) = page.pageVisible()
+
+            /** Android ends the process of the page when the memory is low. With no answer here it ends the app too. */
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                page.onProcessEnd()
+                return true
+            }
 
             override fun shouldInterceptRequest(
                 view: WebView?,

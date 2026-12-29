@@ -33,6 +33,9 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     private var failures = 0
     private var arrived = false
 
+    /** Android ended the process of the page. This web view is dead, and the screen needs a new one. */
+    var onProcessEnd: () -> Unit = {}
+
     private val button = Button(context).apply {
         isAllCaps = false
         textSize = 18f
@@ -127,12 +130,13 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkBack)
+        // Some phones throw here (WorkManager of Google catches the same). "Try Again" works without it.
+        try { context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkBack) } catch (e: RuntimeException) {}
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        context.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkBack)
+        try { context.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkBack) } catch (e: RuntimeException) {}
         main.removeCallbacksAndMessages(null)
     }
 

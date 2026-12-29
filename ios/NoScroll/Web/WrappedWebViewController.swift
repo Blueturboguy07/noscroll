@@ -248,12 +248,12 @@ final class WrappedWebViewController: UIViewController {
             PageNotLoaded(trying: trying) { [weak self] in self?.tryAgain() }
         }
         .margins(.all, 0)
-        .background(Theme.paper)
         if let notLoaded {
             notLoaded.configuration = content
             return
         }
         let page = content.makeContentView()
+        page.backgroundColor = UIColor(Theme.paper) // .background of the configuration draws only in a cell
         page.frame = view.bounds
         page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         page.accessibilityViewIsModal = true

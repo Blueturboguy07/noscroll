@@ -47,7 +47,9 @@ final class WhitePageUITests: XCTestCase {
         make("broken", seconds: 900)
         open()
         XCTAssertTrue(message.waitForExistence(timeout: 90), "white page, no message")
+        sleep(1)
         save("not-loaded")
+        XCTAssertLessThan(blue(), 240, "the message has no paper behind it")
         tryAgain.tap()
         sleep(1)
         save("not-loaded-trying")
@@ -113,6 +115,15 @@ final class WhitePageUITests: XCTestCase {
 
     private func write(_ text: String, to file: String) {
         XCTAssertNoThrow(try text.write(to: URL(fileURLWithPath: shots).appendingPathComponent(file), atomically: true, encoding: .utf8))
+    }
+
+    /// How blue the screen is under the bar: white is 255, the paper of the app is 224.
+    private func blue() -> UInt8 {
+        let screen = XCUIScreen.main.screenshot().image.cgImage!
+        let point = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        point.draw(screen.cropping(to: CGRect(x: screen.width / 2, y: screen.height / 4, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return point.data!.load(fromByteOffset: 2, as: UInt8.self)
     }
 
     private func save(_ name: String) {

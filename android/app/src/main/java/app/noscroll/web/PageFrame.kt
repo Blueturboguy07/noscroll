@@ -31,7 +31,7 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     private val main = Handler(Looper.getMainLooper())
     private var wanted = ""
     private var failures = 0
-    private var failed = false
+    private var arrived = false
 
     private val button = Button(context).apply {
         isAllCaps = false
@@ -86,7 +86,7 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
 
     private fun ask(url: String) {
         wanted = url
-        failed = false
+        arrived = false
         webView.stopLoading()
         webView.loadUrl(url)
         // The second time the load goes on behind the message: a slow connection can still bring the page.
@@ -100,21 +100,21 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
 
     /** The first part of a page is here. Android says this for a page that failed too, and calls [pageFailed] then. */
     fun pageStarted() {
-        failed = false
+        arrived = true
         main.removeCallbacksAndMessages(null)
     }
 
     fun pageFailed(url: String) {
-        failed = true
+        arrived = false
         wanted = url
         val again = failures < WAITS.size
         show(trying = again)
         if (again) after(WAITS[failures++]) { ask(wanted) } else main.removeCallbacksAndMessages(null)
     }
 
-    /** A page is drawn: the one that was asked for, or Android's error page behind the message. */
+    /** A page is drawn: the one that was asked for, or (also late) Android's error page behind the message. */
     fun pageVisible() {
-        if (failed) return
+        if (!arrived) return
         failures = 0
         message.visibility = View.GONE
     }

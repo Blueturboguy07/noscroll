@@ -36,11 +36,11 @@ function size(id: string, scrollTop: number): void {
   el.scrollTop = scrollTop;
 }
 
-/** A finger goes up by 60 px. True when the page may scroll. */
-function swipe(selector: string): boolean {
+/** A finger goes up by 60 px. True when the page may scroll. The browser asks nobody while the page still glides. */
+function swipe(selector: string, cancelable = true): boolean {
   const target = document.querySelector(selector)!;
   const send = (type: string, clientY: number): boolean => {
-    const e = new Event(type, { bubbles: true, cancelable: true });
+    const e = new Event(type, { bubbles: true, cancelable });
     Object.assign(e, { touches: [{ clientX: 100, clientY }] });
     return target.dispatchEvent(e);
   };
@@ -64,6 +64,13 @@ describe('Comments stay open', () => {
   ])('%s scrolls', (_name, path, html, target) => {
     open(`https://www.instagram.com${path}`, html);
     expect(swipe(target)).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('the hidden feed behind a post is no next item', () => {
+    open('https://www.instagram.com/p/Cabc123/', `<div hidden>${POST + POST}</div>${POST.replace('caption', 'shown')}`);
+    document.querySelectorAll('article').forEach((a) => (a.checkVisibility = () => !a.closest('[hidden]')));
+    expect(swipe('#shown')).toBe(true);
     expect(back).not.toHaveBeenCalled();
   });
 
@@ -104,13 +111,47 @@ describe('There is still no way to the next item', () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
-  it('comments at their end do not move the Reel behind them', () => {
-    open('https://www.instagram.com/reel/Cabc123/', PLAYER);
-    document.querySelector('#player')!.insertAdjacentHTML('beforeend', SHEET);
+  it('a quick finger on a list of posts goes back while the page still glides', () => {
+    open('https://www.instagram.com/p/Cabc123/', POST);
+    swipe('#caption', false);
+    expect(back).not.toHaveBeenCalled();
+    document.body.insertAdjacentHTML('beforeend', POST);
+    swipe('#caption', false);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('a swipe on the Reel above its comments goes back, also when the comments have their own address', () => {
+    open('https://www.instagram.com/reel/Cabc123/comments/', PLAYER + SHEET);
+    expect(swipe('video')).toBe(false);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('a player of Reels in a dialog is no sheet', () => {
+    open('https://www.instagram.com/reel/Cabc123/', `<div role='dialog'>${PLAYER}</div>`);
     size('player', 0);
-    size('list', 100);
-    expect(swipe('#comment')).toBe(true);
-    document.getElementById('list')!.scrollTop = 600;
+    expect(swipe('video')).toBe(false);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  // The player of Instagram works with pointer events. Only when the browser takes the finger does it get a
+  // pointercancel, so NoScroll must not cancel the finger; the list keeps it from what is behind.
+  it.each([
+    ['comments', SHEET, '#comment'],
+    ['a long caption', LIST, '#comment'],
+  ])('%s at the end: the browser takes the finger and the Reel behind does not move', (_name, html, target) => {
+    open('https://www.instagram.com/reel/Cabc123/', PLAYER);
+    document.querySelector('#player')!.insertAdjacentHTML('beforeend', html);
+    size('player', 0);
+    size('list', 600);
+    expect(swipe(target)).toBe(true);
+    expect(document.getElementById('list')!.style.getPropertyValue('overscroll-behavior-y')).toBe('contain');
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('two comments have no list that can hold the finger: they do not move the Reel behind them', () => {
+    open('https://www.instagram.com/reel/Cabc123/', PLAYER);
+    document.querySelector('#player')!.insertAdjacentHTML('beforeend', "<div role='dialog'><p id='comment'></p></div>");
+    size('player', 0);
     expect(swipe('#comment')).toBe(false);
     expect(back).not.toHaveBeenCalled();
   });

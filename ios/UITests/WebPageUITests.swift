@@ -56,6 +56,32 @@ final class WebPageUITests: XCTestCase {
         XCTAssertTrue(sees("Feed page"), "a swipe on a Reel does not go back")
     }
 
+    /// The comments at their end keep the finger: the Reel behind them does not move.
+    func testCommentsAtTheirEndDoNotMoveTheReel() {
+        openFromHome()
+        press("Open reel")
+        press("Reel comments")
+        let last = app.webViews.staticTexts["Last comment"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 20), "no comments")
+        for _ in 1...20 where !last.isHittable { dragUp(.fast) }
+        XCTAssertTrue(last.isHittable, "the comments do not scroll to their end")
+        for _ in 1...3 { dragUp() }
+        save("reel-comments-end")
+        XCTAssertTrue(last.isHittable, "the comments disappeared")
+        XCTAssertTrue(app.webViews.staticTexts["Reel 1"].firstMatch.isHittable, "the Reel behind the comments moved")
+    }
+
+    /// The same for a long caption, in a player that moves with the finger and not with scrolling.
+    func testACaptionAtItsEndDoesNotMoveThePlayer() {
+        openFromHome()
+        press("Open caption")
+        XCTAssertTrue(sees("Player at Reel 1"))
+        for _ in 1...7 { dragUp() }
+        save("caption-end")
+        XCTAssertTrue(app.webViews.staticTexts["Last line"].firstMatch.isHittable, "the caption does not scroll")
+        XCTAssertTrue(app.webViews.staticTexts["Player at Reel 1"].firstMatch.exists, "the player moved")
+    }
+
     // MARK: - Report: after Done, Instagram opens an old page
 
     func testAfterDoneTheServiceOpensItsHomePage() {
@@ -115,14 +141,19 @@ final class WebPageUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 20), "no comments")
         save("\(picture)-1")
         let top = first.frame.minY
-        // The finger moves on the lower half of the screen, where a sheet has its comments.
-        let page = app.webViews.firstMatch
-        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
-        sleep(2)
+        dragUp()
         save("\(picture)-2")
         XCTAssertTrue(first.exists, "the comments disappeared")
         XCTAssertLessThan(first.frame.minY, top - 50, "the comments do not scroll")
+    }
+
+    /// The finger moves on the lower half of the screen, where a sheet has its comments.
+    private func dragUp(_ velocity: XCUIGestureVelocity = .default) {
+        let page = app.webViews.firstMatch
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                   withVelocity: velocity, thenHoldForDuration: 0)
+        sleep(2)
     }
 
     private func press(_ button: String) {

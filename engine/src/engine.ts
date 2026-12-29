@@ -17,7 +17,7 @@ import { configureBridge, send } from './bridge.js';
 import { detach, stopWatchingBoxes } from './detach.js';
 import { clearSweeps, registerSweep, startObserver, stopObserver, sweepNow } from './observer.js';
 import { configureProbe, flush, record } from './probe.js';
-import { compile, installRouteHooks, matchesAny, onRouteChange, rewrite } from './routes.js';
+import { compile, installRouteHooks, isItem, matchesAny, onRouteChange, rewrite } from './routes.js';
 import { disableIsolation, enableIsolation } from './gestures.js';
 import type {
   DomRemoveSurface,
@@ -339,7 +339,7 @@ function handleRoute(path: string): void {
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (s.kind !== 'isolate' || !isEnabled(name, s)) continue;
     const r = s as IsolateSurface;
-    if (matchesAny(path, compile(r.patterns))) {
+    if (isItem(path, compile(r.patterns))) {
       isolate = r;
       break;
     }

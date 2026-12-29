@@ -105,8 +105,11 @@ final class WrappedWebViewController: UIViewController {
         restoreOrLoad()
 
         NotificationCenter.default.addObserver(
-            self, selector: #selector(saveState),
+            self, selector: #selector(keepPage),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(dropKeptPage),
+            name: UIApplication.willEnterForegroundNotification, object: nil)
     }
 
     /// Video that plays silently unless the ringer is on is an audio-session
@@ -120,8 +123,11 @@ final class WrappedWebViewController: UIViewController {
     /// switching to an authenticator app during 2FA and coming back produces a
     /// white screen and forces a restart — which blocks login entirely. That is
     /// the worst failure of a wrapped web app, because the user cannot get past it.
+    ///
+    /// A tap on the service is not that case: it opens the home page of the service. A page that was kept from
+    /// an earlier visit came back on every tap, as the first page a person had ever opened.
     private func restoreOrLoad() {
-        if let state = restorationState ?? UserDefaults.standard.data(forKey: stateKey) {
+        if let state = restorationState ?? takeKeptPage() {
             webView.interactionState = state
             return
         }
@@ -130,11 +136,30 @@ final class WrappedWebViewController: UIViewController {
 
     private var stateKey: String { "noscroll.state.\(session.id.uuidString)" }
 
-    @objc private func saveState() {
-        if let state = webView.interactionState as? Data {
+    /// The page for the case that the web process ends while this screen is open.
+    private func saveState() {
+        if webView.backForwardList.currentItem != nil, let state = webView.interactionState as? Data {
             restorationState = state
-            UserDefaults.standard.set(state, forKey: stateKey)
         }
+    }
+
+    /// iOS can end the whole app while it is in the background, for example while a person reads the sign-in code
+    /// in the mail app. Only for that case the page is on the disk: it is written when the app goes to the
+    /// background with this page on screen, and it goes away when the app comes back.
+    @objc private func keepPage() {
+        saveState()
+        guard viewIfLoaded?.window != nil, let state = restorationState else { return }
+        UserDefaults.standard.set(["page": state, "at": Date()], forKey: stateKey)
+    }
+
+    @objc private func dropKeptPage() { UserDefaults.standard.removeObject(forKey: stateKey) }
+
+    /// The page that was open when iOS ended the app, one time, and not later than ten minutes after that.
+    private func takeKeptPage() -> Data? {
+        let kept = UserDefaults.standard.dictionary(forKey: stateKey)
+        dropKeptPage()
+        guard let at = kept?["at"] as? Date, (0..<600).contains(Date().timeIntervalSince(at)) else { return nil }
+        return kept?["page"] as? Data
     }
 
     /// Supplied by the caller from the service definition. It used to be a
@@ -198,6 +223,8 @@ extension WrappedWebViewController: WKNavigationDelegate {
 
     /// A crashed WebView must recover, not sit blank.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // In these sites most pages open without a load, so the state of the last load is an older page.
+        saveState()
         restoreOrLoad()
     }
 }

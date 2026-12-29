@@ -11,7 +11,7 @@ final class WhitePageUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
-        app.launchArguments = ["-noscroll.onboarded", "YES"]
+        app.launchArguments = ["-noscroll.onboarded", "YES", "-publik-feedback-step", "YES"]
         app.launchEnvironment = ["DO_NOT_TRACK": "1"]
     }
 

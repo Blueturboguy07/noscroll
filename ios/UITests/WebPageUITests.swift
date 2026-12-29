@@ -10,7 +10,7 @@ final class WebPageUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        app.launchArguments = ["-noscroll.onboarded", "YES"]
+        app.launchArguments = ["-noscroll.onboarded", "YES", "-publik-feedback-step", "YES"]
         app.launchEnvironment = ["DO_NOT_TRACK": "1"]
     }
 

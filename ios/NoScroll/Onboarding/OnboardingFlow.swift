@@ -1,7 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The first run is one screen: welcome, and its first button opens the home screen.
+/// The first run is one screen: welcome, and its first button leads to the home screen. One page comes
+/// before it, one time: "Found a bug? Have an idea?" (FeedbackStep in Publik/PublikReport.swift).
 ///
 /// The second button shows the story, for a person who wants it:
 ///
@@ -16,7 +17,7 @@ struct OnboardingFlow: View {
     @Binding var isPresented: Bool
 
     enum Step: Int, CaseIterable {
-        case welcome, scrollTime, life, widgets
+        case welcome, scrollTime, life, widgets, feedback
     }
 
     @State private var step: Step = .welcome
@@ -33,7 +34,7 @@ struct OnboardingFlow: View {
         guard let i = args.firstIndex(of: "--step"), i + 1 < args.count else { return nil }
         let names: [String: Step] = [
             "welcome": .welcome, "scroll": .scrollTime, "life": .life,
-            "widgets": .widgets,
+            "widgets": .widgets, "feedback": .feedback,
         ]
         return names[args[i + 1]]
         #endif
@@ -67,6 +68,14 @@ struct OnboardingFlow: View {
             case .widgets:
                 WidgetsScreen(onSetUp: finish, onLater: finish)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
+
+            case .feedback:
+                FeedbackStep { send in
+                    openHome()
+                    if send { PublikReport.present() }
+                }
+                .readableWidth()
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
             if showAgeSheet {
@@ -104,6 +113,10 @@ struct OnboardingFlow: View {
     private func go(_ next: Step) { step = next }
 
     private func finish() {
+        if PublikReport.stepDue { go(.feedback) } else { openHome() }
+    }
+
+    private func openHome() {
         state.completeOnboarding()
         isPresented = false
     }

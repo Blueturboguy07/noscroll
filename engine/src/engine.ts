@@ -336,17 +336,20 @@ function handleRoute(path: string): void {
 
   // 4. isolation: one item plays, nothing advances
   let isolate: IsolateSurface | null = null;
+  let lockPage = false;
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (s.kind !== 'isolate' || !isEnabled(name, s)) continue;
     const r = s as IsolateSurface;
-    if (isItem(path, compile(r.patterns))) {
+    if (matchesAny(path, compile(r.patterns))) {
       isolate = r;
+      lockPage = isItem(path, compile(r.patterns));
       break;
     }
   }
   if (isolate) {
     const target = isolate;
     enableIsolation({
+      lockPage,
       onAdvance: () => {
         if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
         else history.back();

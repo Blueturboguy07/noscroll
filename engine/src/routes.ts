@@ -83,7 +83,7 @@ export function matchesAny(path: string, res: RegExp[]): boolean {
 
 /**
  * True when `path` is the address of an item (/p/<id>/), not of a page below it. The comments of a post
- * (/p/<id>/comments/) and the people who liked it have such an address, and there is no next item on them.
+ * (/p/<id>/comments/) and the people who liked it have such an address, and such a page may scroll.
  */
 export function isItem(path: string, res: RegExp[]): boolean {
   const p = path.split('?')[0];

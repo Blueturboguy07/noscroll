@@ -23,7 +23,7 @@ untested. Write `:has(parent > child)` instead. Enforced by `engine/test/rulelin
 | `route-rewrite` | one address to another (`^/a/(\d+)$` → `/b?id=$1`). No shipped rule uses it now. |
 | `route-block` | whole surfaces with a real URL (`/reels/`, `/explore/`, YouTube `/shorts/` with or without a video id). The engine checks the address on every in-page change (pushState, replaceState, popstate) too. |
 | `dom-remove` | everything with no URL — suggested posts, shelves, nav icons. |
-| `isolate` | single-item routes that must not advance to a next item. The address of the item itself only: a page below it (`/p/<id>/comments/`) is free. A sheet over the item and a long post still scroll. |
+| `isolate` | single-item routes that must not advance to a next item. A page below the item (`/p/<id>/comments/`), a sheet over it and a long post still scroll. |
 | `style` | grayscale and similar. |
 
 Content that arrives via background GraphQL with **no URL change** (Instagram's suggested posts)

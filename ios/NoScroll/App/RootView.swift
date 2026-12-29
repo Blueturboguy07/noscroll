@@ -70,5 +70,8 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .tint(Theme.ink)
+        // "Found a bug? Have an idea?", one time, for a person who has the app already. A new person sees it in the
+        // onboarding. It waits while a service, a sheet or an alert is open, and while a widget opens a service.
+        .publikFeedbackStep(ready: state.pendingService == nil)
     }
 }

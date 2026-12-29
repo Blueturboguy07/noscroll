@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import app.noscroll.publik.Publik
 import app.noscroll.publik.PublikGateView
@@ -50,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private var statusButton: Button? = null
 
     private var currentService = "instagram"
+    private var signedIn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,11 +65,11 @@ class MainActivity : AppCompatActivity() {
         // Signed in earlier in this process (for example, the Shield's "open" button or a recreated
         // activity): go straight to the app; the gate does not show again.
         if (Publik.signedInThisProcess) {
-            startApp()
+            signedIn = true
             return
         }
         if (Publik.GATE_OPTIONAL) {
-            startApp()
+            signedIn = true
             lifecycleScope.launch { Publik.resume(this@MainActivity) }
             return
         }
@@ -75,8 +77,17 @@ class MainActivity : AppCompatActivity() {
         setContentView(gate.view)
         lifecycleScope.launch {
             Publik.ensureSignedIn(this@MainActivity, gate)
-            startApp()
+            signedIn = true
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) enter()
         }
+    }
+
+    /**
+     * The step "Found a bug? Have an idea?" (PublikReport.kt) comes one time, before the web view: a service that
+     * loads and plays behind it would disturb. When it closes, onResume comes here again and the app starts.
+     */
+    private fun enter() {
+        if (!PublikReport.showStepOnce(this)) startApp()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -178,6 +189,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (signedIn && !::webView.isInitialized) enter()
         labelStatusButton()
         if (::webView.isInitialized) PublikReport.page(serviceLabel(currentService))
     }

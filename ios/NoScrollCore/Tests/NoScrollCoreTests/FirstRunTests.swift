@@ -37,11 +37,13 @@ final class FirstRunTests: XCTestCase {
         XCTAssertEqual(process.terminationStatus, 0, file: file, line: line)
     }
 
-    /// A fresh install reaches home in one tap, stays there on the next start, and the story path still works:
-    /// scroll time, age (confirm or skip), life, then widgets only when this install has one.
+    /// A fresh install reaches home in two taps (welcome, then the step "Found a bug? Have an idea?" one time), stays
+    /// there on the next start, and the story path still works: scroll time, age (confirm or skip), life, then widgets
+    /// only when this install has one, then the step.
     func testFirstRunPaths() throws {
         let flow = try source("NoScroll/Onboarding/OnboardingFlow")
         let state = try source("NoScroll/App/AppState")
+        let report = try source("NoScroll/Publik/PublikReport")
         let welcome = try between(flow, "WelcomeScreen(", ")\n")
         let scroll = try between(try between(flow, "case .scrollTime:", "case .life:"), "onContinue: ", ",\n")
         let confirm = try between(flow, "onConfirm: ", ",\n")
@@ -49,6 +51,11 @@ final class FirstRunTests: XCTestCase {
         let life = try between(try between(flow, "case .life:", "case .widgets:"), "onContinue: ", ",\n")
         let widgets = try between(try between(flow, "case .widgets:", "if showAgeSheet"), "WidgetsScreen(", ")\n")
         let finish = try between(flow, "private func finish() {", "\n    }")
+        let openHome = try between(flow, "private func openHome() {", "\n    }")
+        let feedback = try between(flow, "FeedbackStep { send in", "\n                }\n")
+        let stepKey = try between(report, "let stepKey = ", "\n")
+        let stepDue = try between(report, "static var stepDue: Bool {", "}\n")
+        let stepSeen = try between(report, "static func stepSeen() {", "\n    }")
         let complete = try between(state, "func completeOnboarding() {", "\n    }")
         let key = try between(state, "let onboardedKey = ", "\n")
         let needs = try between(state, "needsOnboarding = !", "\n")
@@ -59,7 +66,15 @@ final class FirstRunTests: XCTestCase {
             func set(_ value: Bool, forKey key: String) { values[key] = value }
             func bool(forKey key: String) -> Bool { values[key] ?? false }
         }
-        enum Step { case welcome, scrollTime, life, widgets }
+        enum Step { case welcome, scrollTime, life, widgets, feedback }
+        enum PublikReport {
+            static let stepKey = \(stepKey)
+            nonisolated(unsafe) static var stepClosed = false
+            nonisolated(unsafe) static var opened = false
+            static var stepDue: Bool { \(stepDue) }
+            static func stepSeen() { \(stepSeen) }
+            static func present() { opened = true }
+        }
         struct AppState {
             nonisolated(unsafe) static var hasWidget = false
             let onboardedKey = \(key)
@@ -72,9 +87,15 @@ final class FirstRunTests: XCTestCase {
         var step = Step.welcome
         var showAgeSheet = false
         func go(_ next: Step) { step = next }
+        func openHome() { \(openHome) }
         func finish() { \(finish) }
+        func press(send: Bool) {
+            let close: (Bool) -> Void = { send in \(feedback) }
+            PublikReport.stepSeen(); close(send)
+        }
         func reset() {
             UserDefaults.standard.values = [:]
+            PublikReport.stepClosed = false; PublikReport.opened = false
             state = AppState(); isPresented = true; step = .welcome; showAgeSheet = false
         }
         func home() -> Bool { !isPresented && !state.needsOnboarding && !AppState.freshNeedsOnboarding() }
@@ -84,7 +105,18 @@ final class FirstRunTests: XCTestCase {
         reset()
         precondition(AppState.freshNeedsOnboarding(), "a fresh install starts with the first run")
         welcome(\(welcome), story: false)
-        precondition(home(), "one tap reaches home")
+        precondition(step == .feedback && isPresented && AppState.freshNeedsOnboarding(), "the feedback step comes before home")
+        press(send: false)
+        precondition(home() && !PublikReport.opened, "Got It reaches home")
+        PublikReport.stepClosed = false // the next start
+        precondition(!PublikReport.stepDue, "the feedback step comes one time")
+        state = AppState(); isPresented = true; step = .welcome
+        welcome(\(welcome), story: false)
+        precondition(home(), "with the step seen, one tap reaches home")
+        reset()
+        welcome(\(welcome), story: false)
+        press(send: true)
+        precondition(home() && PublikReport.opened && !PublikReport.stepDue, "Send Feedback opens the report page over home")
 
         for hasWidget in [false, true] {
             for skipAge in [false, true] {
@@ -108,6 +140,8 @@ final class FirstRunTests: XCTestCase {
                     } else {
                         precondition(step != .widgets, "no widget step without a widget")
                     }
+                    precondition(step == .feedback && isPresented, "the feedback step is the last page")
+                    press(send: false)
                     precondition(home(), "the story ends at home")
                 }
             }

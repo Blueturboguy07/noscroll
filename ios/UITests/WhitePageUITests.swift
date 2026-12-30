@@ -93,6 +93,38 @@ final class WhitePageUITests: XCTestCase {
         XCTAssertTrue(sees("Post page"), "Try Again does not bring the page")
     }
 
+    /// The first page goes to another site. That site opens in the Safari sheet, and the screen behind it stayed white.
+    func test7TheFirstPageGoesElsewhere() {
+        make("elsewhere", seconds: 900)
+        open()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 90), "no Safari sheet")
+        sleep(2)
+        close.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 20), "white page, no message")
+        write("", to: "trouble")
+        tryAgain.tap()
+        XCTAssertTrue(sees("Feed page"), "Try Again does not bring the page")
+    }
+
+    /// A page ends its process each time. It comes back two times, then the home page comes, then the message.
+    func test8APageThatEndsAgainAndAgain() {
+        open()
+        XCTAssertTrue(sees("Feed page"), "white page")
+        app.webViews.buttons["Open post AAA"].firstMatch.tap()
+        XCTAssertTrue(sees("Post page"))
+        for _ in 1...2 {
+            endTheProcess()
+            XCTAssertTrue(sees("Post page"), "the page does not come back")
+        }
+        endTheProcess()
+        XCTAssertTrue(sees("Feed page"), "the same page comes again and again")
+        endTheProcess()
+        XCTAssertTrue(message.waitForExistence(timeout: 20), "the page comes again and again, no message")
+        tryAgain.tap()
+        XCTAssertTrue(sees("Feed page"), "Try Again does not bring the page")
+    }
+
     // MARK: - Steps
 
     private func open() {

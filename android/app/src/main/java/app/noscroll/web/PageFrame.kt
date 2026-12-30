@@ -74,9 +74,14 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     }
 
     fun load(url: String) {
-        failures = 0
-        message.visibility = View.GONE
-        ask(url)
+        webView.stopLoading()
+        // After "Switch to ..." an error of the service before can still be in the queue. It comes first, and then it
+        // changes nothing. Without that turn the page of the service before came back.
+        Handler(Looper.getMainLooper()).post {
+            failures = 0
+            message.visibility = View.GONE
+            ask(url)
+        }
     }
 
     /** "Try Again", the network is back, or the app comes to the front: only while the message waits for that. */

@@ -6,8 +6,9 @@ Usage: sudo fake-instagram.py <page.html> <certificate.pem> <key.pem> [<trouble 
 
 The trouble file holds "<kind> <seconds> <any word>". From the first connection that comes with a new text in the
 file, for so many seconds, each new connection gets the trouble; then the server answers again.
-  silent   the connection opens and nothing more comes, also not later
-  broken   the connection closes at once
+  silent     the connection opens and nothing more comes, also not later
+  broken     the connection closes at once
+  elsewhere  each page is a redirect to another site
 """
 import os
 import socket
@@ -26,6 +27,12 @@ def log(*words):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.server.trouble() == "elsewhere":
+            self.send_response(302)
+            self.send_header("location", "https://example.com/")
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return
         self.send_response(200)
         self.send_header("content-type", "text/html; charset=utf-8")
         self.send_header("content-length", str(len(PAGE)))
@@ -58,7 +65,7 @@ class Server(ThreadingHTTPServer):
         log("connection", address[1], kind or "ok")
         if kind == "silent":
             self.kept.append(connection)
-        if kind:
+        if kind in ("silent", "broken"):
             if kind == "broken":
                 connection.close()
             raise OSError(kind)  # the server goes on with the next connection

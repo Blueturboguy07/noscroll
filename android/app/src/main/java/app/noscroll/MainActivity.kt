@@ -17,6 +17,7 @@ import app.noscroll.shield.AccessibilityStatus
 import app.noscroll.shield.ShieldSettings
 import app.noscroll.shield.StatusActivity
 import app.noscroll.web.EngineInjector
+import app.noscroll.web.OldWebView
 import app.noscroll.web.PageFrame
 import app.noscroll.web.SessionCookieJar
 import app.noscroll.web.WrappedWebViewClient
@@ -157,6 +158,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 addView(bar, LinearLayout.LayoutParams(fill, wrap))
                 addView(PublikUpdate.Card(context, false), LinearLayout.LayoutParams(fill, wrap))
+                OldWebView.notice(context)?.let { addView(it, LinearLayout.LayoutParams(fill, wrap)) }
                 addView(page, LinearLayout.LayoutParams(fill, 0, 1f))
             },
         )

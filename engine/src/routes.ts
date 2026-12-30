@@ -82,6 +82,18 @@ export function matchesAny(path: string, res: RegExp[]): boolean {
 }
 
 /**
+ * True when `path` is the address of an item (/p/<id>/), not of a page below it. The comments of a post
+ * (/p/<id>/comments/) and the people who liked it have such an address, and such a page may scroll.
+ */
+export function isItem(path: string, res: RegExp[]): boolean {
+  const p = path.split('?')[0];
+  return res.some((r) => {
+    const m = r.exec(p);
+    return m !== null && /^\/?$/.test(p.slice(m.index + m[0].length));
+  });
+}
+
+/**
  * Apply a rewrite: an address that matches `pattern` changes to `replacement`
  * (capture groups as $1, $2...). No shipped rule uses it now: the Shorts tab of
  * m.youtube.com opens /shorts/ with no video id, so YouTube uses a route block.

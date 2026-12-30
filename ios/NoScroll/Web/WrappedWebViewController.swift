@@ -1,6 +1,8 @@
 import AVFoundation
 import Foundation
+import Network
 import SafariServices
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -22,6 +24,15 @@ final class WrappedWebViewController: UIViewController {
     private var webView: WKWebView!
     private var restorationState: Data?
 
+    // A page that does not arrive: see "A page that does not arrive".
+    private var wanted: URL?
+    private var pageIsOn = false
+    private var failures = 0
+    private var later: DispatchWorkItem?
+    private var notLoaded: (UIView & UIContentView)?
+    private let network = NWPathMonitor()
+    private var offline = false
+
     init(session: WebSession,
          startURL: URL,
          dataStore: WKWebsiteDataStore,
@@ -42,6 +53,8 @@ final class WrappedWebViewController: UIViewController {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
+
+    deinit { network.cancel() }
 
     // MARK: - Configuration
 
@@ -105,8 +118,21 @@ final class WrappedWebViewController: UIViewController {
         restoreOrLoad()
 
         NotificationCenter.default.addObserver(
-            self, selector: #selector(saveState),
+            self, selector: #selector(keepPage),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(dropKeptPage),
+            name: UIApplication.willEnterForegroundNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(tryAgain),
+            name: UIApplication.willEnterForegroundNotification, object: nil)
+        network.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let isBack = offline && path.status == .satisfied
+            offline = path.status != .satisfied
+            if isBack { tryAgain() }
+        }
+        network.start(queue: .main)
     }
 
     /// Video that plays silently unless the ringer is on is an audio-session
@@ -120,8 +146,12 @@ final class WrappedWebViewController: UIViewController {
     /// switching to an authenticator app during 2FA and coming back produces a
     /// white screen and forces a restart — which blocks login entirely. That is
     /// the worst failure of a wrapped web app, because the user cannot get past it.
+    ///
+    /// A tap on the service is not that case: it opens the home page of the service. A page that was kept from
+    /// an earlier visit came back on every tap, as the first page a person had ever opened.
     private func restoreOrLoad() {
-        if let state = restorationState ?? UserDefaults.standard.data(forKey: stateKey) {
+        watch()
+        if let state = restorationState ?? takeKeptPage() {
             webView.interactionState = state
             return
         }
@@ -130,11 +160,105 @@ final class WrappedWebViewController: UIViewController {
 
     private var stateKey: String { "noscroll.state.\(session.id.uuidString)" }
 
-    @objc private func saveState() {
-        if let state = webView.interactionState as? Data {
+    /// The page for the case that the web process ends while this screen is open.
+    private func saveState() {
+        if webView.backForwardList.currentItem != nil, let state = webView.interactionState as? Data {
             restorationState = state
-            UserDefaults.standard.set(state, forKey: stateKey)
         }
+    }
+
+    /// iOS can end the whole app while it is in the background, for example while a person reads the sign-in code
+    /// in the mail app. Only for that case the page is on the disk: it is written when the app goes to the
+    /// background with this page on screen, and it goes away when the app comes back.
+    @objc private func keepPage() {
+        saveState()
+        guard viewIfLoaded?.window != nil, let state = restorationState else { return }
+        UserDefaults.standard.set(["page": state, "at": Date()], forKey: stateKey)
+    }
+
+    @objc private func dropKeptPage() { UserDefaults.standard.removeObject(forKey: stateKey) }
+
+    /// The page that was open when iOS ended the app, one time, and not later than ten minutes after that.
+    private func takeKeptPage() -> Data? {
+        let kept = UserDefaults.standard.dictionary(forKey: stateKey)
+        dropKeptPage()
+        guard let at = kept?["at"] as? Date, (0..<600).contains(Date().timeIntervalSince(at)) else { return nil }
+        return kept?["page"] as? Data
+    }
+
+    // MARK: - A page that does not arrive
+
+    // WebKit draws nothing when a page does not load, so the screen stayed white for ever. A page that fails is asked
+    // for again after 1 s and after 4 s. Then a short page says so, until a page arrives. While a complete page is on
+    // the screen, a link that fails changes nothing.
+
+    /// A connection can open and stay silent: no page and no error comes. After 15 s the page is asked for again.
+    /// The second time the load goes on behind the message, because a slow connection can still bring the page.
+    private func watch() {
+        after(15) { me in
+            guard me.failures == 0 else { return me.showNotLoaded(trying: false) }
+            me.failures = 1
+            me.loadAgain()
+        }
+    }
+
+    private func after(_ seconds: TimeInterval, _ work: @escaping (WrappedWebViewController) -> Void) {
+        later?.cancel()
+        let item = DispatchWorkItem { [weak self] in self.map(work) }
+        later = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    private func loadAgain() {
+        webView.stopLoading()
+        webView.load(URLRequest(url: wanted ?? homeURL()))
+        watch()
+    }
+
+    private func pageFailed() {
+        guard !pageIsOn else { return }
+        let waits: [TimeInterval] = [1, 4]
+        if failures < waits.count {
+            after(waits[failures]) { $0.loadAgain() }
+            failures += 1
+        } else {
+            later?.cancel()
+            showNotLoaded(trying: false)
+        }
+    }
+
+    private func pageFailed(_ error: Error) {
+        switch ((error as NSError).domain, (error as NSError).code) {
+        case (NSURLErrorDomain, NSURLErrorCancelled): break // another load took its place
+        case ("WebKitErrorDomain", 102): later?.cancel() // decidePolicyFor stopped it: a link that opens elsewhere
+        default: pageFailed()
+        }
+    }
+
+    /// "Try Again", the network is back, or the app comes to the front: only while the message is on the screen.
+    @objc private func tryAgain() {
+        guard notLoaded != nil else { return }
+        failures = 0
+        showNotLoaded(trying: true)
+        loadAgain()
+    }
+
+    private func showNotLoaded(trying: Bool) {
+        let content = UIHostingConfiguration {
+            PageNotLoaded(trying: trying) { [weak self] in self?.tryAgain() }
+        }
+        .margins(.all, 0)
+        if let notLoaded {
+            notLoaded.configuration = content
+            return
+        }
+        let page = content.makeContentView()
+        page.backgroundColor = UIColor(Theme.paper) // .background of the configuration draws only in a cell
+        page.frame = view.bounds
+        page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        page.accessibilityViewIsModal = true
+        view.addSubview(page)
+        notLoaded = page
     }
 
     /// Supplied by the caller from the service definition. It used to be a
@@ -192,13 +316,61 @@ extension WrappedWebViewController: WKNavigationDelegate {
         decisionHandler(.allow)
     }
 
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        wanted = webView.url ?? wanted
+        if !pageIsOn { watch() }
+    }
+
+    /// The first part of the page is here.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        later?.cancel()
+        pageIsOn = false
+        notLoaded?.removeFromSuperview()
+        notLoaded = nil
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageIsOn = true
+        failures = 0
         saveState()
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        pageFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        pageFailed(error)
     }
 
     /// A crashed WebView must recover, not sit blank.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // In these sites most pages open without a load, so the state of the last load is an older page.
+        saveState()
+        pageIsOn = false
+        // It ended again before the page was there: not at once again, and not for ever.
+        guard failures == 0 else { return pageFailed() }
+        failures = 1
         restoreOrLoad()
+    }
+}
+
+/// In the place of a page that did not load.
+private struct PageNotLoaded: View {
+    let trying: Bool
+    let tryAgain: () -> Void
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text("This page did not load. Check your internet.")
+                .font(Theme.body(19, .semibold))
+                .foregroundStyle(Theme.ink)
+                .multilineTextAlignment(.center)
+            PrimaryButton(title: "Try Again", busy: trying, action: tryAgain)
+        }
+        .padding(28)
+        .frame(maxWidth: 460)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

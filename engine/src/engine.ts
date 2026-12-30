@@ -17,7 +17,7 @@ import { configureBridge, send } from './bridge.js';
 import { detach, stopWatchingBoxes } from './detach.js';
 import { clearSweeps, registerSweep, startObserver, stopObserver, sweepNow } from './observer.js';
 import { configureProbe, flush, record } from './probe.js';
-import { compile, installRouteHooks, matchesAny, onRouteChange, rewrite } from './routes.js';
+import { compile, installRouteHooks, isItem, matchesAny, onRouteChange, rewrite } from './routes.js';
 import { disableIsolation, enableIsolation } from './gestures.js';
 import type {
   DomRemoveSurface,
@@ -76,6 +76,9 @@ function isEnabled(name: string, s: Surface): boolean {
 const REEL_LINK = "a[href^='/reels/']";
 /** A photo post with music carries a link to "/reels/audio/...". That is a label on the post, not a Reel. */
 const REEL_LINK_NOT_MUSIC = "a[href^='/reels/']:not([href^='/reels/audio/'])";
+/** A hashtag in a comment links to "/explore/tags/...". It is a word of the comment, not the Explore tab. */
+const EXPLORE_LINK = "a[href^='/explore/']";
+const EXPLORE_LINK_NOT_HASHTAG = "a[href^='/explore/']:not([href^='/explore/tags/']):not([href*='q=%23'])";
 
 /** A rule that picks a box by what is inside it. */
 const isBox = (selector: string): boolean => selector.includes(':has(');
@@ -95,10 +98,22 @@ function selectorsOf(name: string, rule: DomRemoveSurface): string[] {
   if (name === 'feed' || name === 'home-feed') return rule.selectors;
   return rule.selectors
     .filter((sel) => !(sel.startsWith('article:has(') && sel.includes(REEL_LINK)))
-    .map((sel) => {
+    .map((selector) => {
+      const sel = selector.replace(EXPLORE_LINK, EXPLORE_LINK_NOT_HASHTAG);
       const own = isBox(sel) ? `${sel.replace(REEL_LINK, REEL_LINK_NOT_MUSIC)}:not(:has(article))` : sel;
       return rule.insidePosts ? own : own + OUTSIDE_POSTS;
     });
+}
+
+/**
+ * A rule for some addresses counts at these addresses only: Block Feed hides the feed, not one post. "^/$" is the
+ * home page, also with a query behind it ("/?variant=following") and at its second address on Facebook.
+ */
+function isHere(rule: DomRemoveSurface): boolean {
+  if (!rule.onlyOnRoutes) return true;
+  const routes = compile(rule.onlyOnRoutes);
+  const page = location.pathname.replace(/^\/home\.php$/, '/');
+  return matchesAny(page, routes) || matchesAny(location.pathname + location.search, routes);
 }
 
 /* ------------------------------------------------------------------ CSS */
@@ -114,6 +129,7 @@ function buildCss(): string {
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (!isEnabled(name, s)) continue;
     if (s.kind === 'dom-remove') {
+      if (!isHere(s as DomRemoveSurface)) continue;
       // One CSS rule each: a browser drops a whole list when it cannot read one selector in it.
       for (const sel of selectorsOf(name, s as DomRemoveSurface)) {
         if (sel.trim()) chunks.push(`${sel} { display: none !important; }`);
@@ -163,7 +179,7 @@ function applyCss(): void {
     host.appendChild(el);
     return;
   }
-  el.textContent = css;
+  if (el.textContent !== css) el.textContent = css;
 }
 
 function removeCss(): void {
@@ -254,7 +270,7 @@ function sweepDom(): void {
     if (!isEnabled(name, s)) continue;
     const rule = s as DomRemoveSurface;
 
-    if (rule.onlyOnRoutes && !matchesAny(path, compile(rule.onlyOnRoutes))) continue;
+    if (!isHere(rule)) continue;
 
     let count = 0;
     for (const sel of selectorsOf(name, rule)) {
@@ -292,6 +308,7 @@ function handleRoute(path: string): void {
   // login challenge without a page load, and the engine must go inert.
   updatePause();
   if (inert) return;
+  applyCss(); // the CSS of the new address, before the page draws it
 
   // 1. rewrites: an address changes to another address
   for (const [name, s] of Object.entries(service.surfaces)) {
@@ -336,17 +353,20 @@ function handleRoute(path: string): void {
 
   // 4. isolation: one item plays, nothing advances
   let isolate: IsolateSurface | null = null;
+  let lockPage = false;
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (s.kind !== 'isolate' || !isEnabled(name, s)) continue;
     const r = s as IsolateSurface;
     if (matchesAny(path, compile(r.patterns))) {
       isolate = r;
+      lockPage = isItem(path, compile(r.patterns));
       break;
     }
   }
   if (isolate) {
     const target = isolate;
     enableIsolation({
+      lockPage,
       onAdvance: () => {
         if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
         else history.back();

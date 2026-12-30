@@ -10,7 +10,7 @@ the Google and GitHub buttons in the system sign-in sheet (`?signin=sheet&cb=<sc
                                moves to publik-signin://oauth?url=… (first two addresses the app must refuse, then
                                publik's /signin-popup page), then it waits for the session like publik's page
                                (GET /api/embed/oauth?nonce=…). With the session it links the device and moves to
-                               /embed/done. With no session after 25 s (the sheet was cancelled) it says it is still
+                               /embed/done. With no session after 90 s (the sheet was cancelled) it says it is still
                                open (POST /ci/still-open) and links the device, as a person who then uses the email
                                and password. Without signin=sheet it links the device at once (the old page).
   GET  /signin-popup           publik's sign-in window, for the sheet: it hands the session over
@@ -75,7 +75,7 @@ if (!sheet) {
   var poll = function () {
     fetch('/api/embed/oauth?nonce=' + nonce, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (b) {
       if (b && b.access_token) { say('/ci/took-session', {}); return link(); }
-      if (Date.now() - started > 25000) { say('/ci/still-open', {}); return link(); }
+      if (Date.now() - started > 90000) { say('/ci/still-open', {}); return link(); }
       setTimeout(poll, 1000);
     }, function () { setTimeout(poll, 1000); });
   };

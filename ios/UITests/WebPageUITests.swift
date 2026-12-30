@@ -1,0 +1,173 @@
+import XCTest
+
+/// The web page of a service, with a model of Instagram (instagram-model.html) at www.instagram.com: no internet
+/// and no account. .github/scripts/serve-instagram-model.sh sets that up. The build has PUBLIK_GATE_MODE=optional,
+/// so there is no sign-in screen.
+final class WebPageUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let shots = ProcessInfo.processInfo.environment["SHOTS_DIR"] ?? NSTemporaryDirectory()
+
+    override func setUp() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-noscroll.onboarded", "YES", "-publik-feedback-step", "YES"]
+        app.launchEnvironment = ["DO_NOT_TRACK": "1"]
+    }
+
+    // MARK: - Report: the comments disappear when a person scrolls them
+
+    func testCommentsOverAPostScroll() {
+        openFromHome()
+        press("Open post AAA")
+        XCTAssertTrue(sees("Post page"))
+        press("View all comments")
+        scrollComments("comments-sheet")
+    }
+
+    func testAPageOfCommentsScrolls() {
+        openFromHome()
+        press("Comments of AAA")
+        scrollComments("comments-page")
+    }
+
+    func testCommentsOfAReelScroll() {
+        openFromHome()
+        press("Open reel")
+        press("Reel comments")
+        scrollComments("reel-comments")
+    }
+
+    func testALongPostScrolls() {
+        openFromHome()
+        press("Open post AAA")
+        XCTAssertTrue(sees("Post page"))
+        app.webViews.firstMatch.swipeUp(velocity: .slow)
+        sleep(2)
+        save("post-after-swipe")
+        XCTAssertTrue(app.staticTexts["End of the post"].isHittable, "the post does not scroll")
+    }
+
+    /// The other side: there is still no way to the next Reel.
+    func testASwipeOnAReelGoesBack() {
+        openFromHome()
+        press("Open reel")
+        XCTAssertTrue(sees("Reel 1"))
+        app.webViews.firstMatch.swipeUp()
+        XCTAssertTrue(sees("Feed page"), "a swipe on a Reel does not go back")
+    }
+
+    /// The comments at their end keep the finger: the Reel behind them does not move.
+    func testCommentsAtTheirEndDoNotMoveTheReel() {
+        openFromHome()
+        press("Open reel")
+        press("Reel comments")
+        let last = app.webViews.staticTexts["Last comment"].firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 20), "no comments")
+        for _ in 1...20 where !last.isHittable { dragUp(.fast) }
+        XCTAssertTrue(last.isHittable, "the comments do not scroll to their end")
+        for _ in 1...3 { dragUp() }
+        save("reel-comments-end")
+        XCTAssertTrue(last.isHittable, "the comments disappeared")
+        XCTAssertTrue(app.webViews.staticTexts["Reel 1"].firstMatch.isHittable, "the Reel behind the comments moved")
+    }
+
+    /// The same for a long caption, in a player that moves with the finger and not with scrolling.
+    func testACaptionAtItsEndDoesNotMoveThePlayer() {
+        openFromHome()
+        press("Open caption")
+        XCTAssertTrue(sees("Player at Reel 1"))
+        for _ in 1...7 { dragUp() }
+        save("caption-end")
+        XCTAssertTrue(app.webViews.staticTexts["Last line"].firstMatch.isHittable, "the caption does not scroll")
+        XCTAssertTrue(app.webViews.staticTexts["Player at Reel 1"].firstMatch.exists, "the player moved")
+    }
+
+    // MARK: - Report: after Done, Instagram opens an old page
+
+    func testAfterDoneTheServiceOpensItsHomePage() {
+        openFromHome()
+        press("Open post AAA")
+        XCTAssertTrue(sees("Post page"))
+        leaveAndComeBack()
+        XCTAssertTrue(sees("Post page"), "the page goes away when the app comes back")
+        app.buttons["Done"].firstMatch.tap()
+        openFromHome(launch: false, picture: "after-done")
+
+        // The same after the app was closed from the page's own home.
+        app.buttons["Done"].firstMatch.tap()
+        app.terminate()
+        openFromHome()
+    }
+
+    /// iOS ended the app in the background: the page comes back, one time.
+    func testThePageComesBackOneTimeWhenTheAppWasEnded() {
+        openFromHome()
+        press("Open post AAA")
+        XCTAssertTrue(sees("Post page"))
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.terminate()
+        app.launch()
+        app.buttons["Open Instagram"].firstMatch.tap()
+        XCTAssertTrue(sees("Post page"), "the page does not come back")
+        app.buttons["Done"].firstMatch.tap()
+        openFromHome(launch: false)
+    }
+
+    // MARK: - Steps
+
+    /// A tap on "Open Instagram" on the first screen of NoScroll shows the home page of Instagram.
+    private func openFromHome(launch: Bool = true, picture: String? = nil) {
+        if launch { app.launch() }
+        let open = app.buttons["Open Instagram"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 120), "no home screen")
+        open.tap()
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 60), "no web page")
+        let home = sees("Feed page")
+        if let picture { save(picture) }
+        if !home { save("not-the-home-page-\(name.filter(\.isLetter))") }
+        XCTAssertTrue(home, "Instagram does not open its home page")
+    }
+
+    private func leaveAndComeBack() {
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+    }
+
+    private func scrollComments(_ picture: String) {
+        let first = app.staticTexts["Comment 12"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "no comments")
+        save("\(picture)-1")
+        let top = first.frame.minY
+        dragUp()
+        save("\(picture)-2")
+        XCTAssertTrue(first.exists, "the comments disappeared")
+        XCTAssertLessThan(first.frame.minY, top - 50, "the comments do not scroll")
+    }
+
+    /// The finger moves on the lower half of the screen, where a sheet has its comments.
+    private func dragUp(_ velocity: XCUIGestureVelocity = .default) {
+        let page = app.webViews.firstMatch
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                   withVelocity: velocity, thenHoldForDuration: 0)
+        sleep(2)
+    }
+
+    private func press(_ button: String) {
+        let b = app.webViews.buttons[button].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 30), "no button \(button)")
+        b.tap()
+    }
+
+    private func sees(_ text: String) -> Bool {
+        app.webViews.staticTexts[text].firstMatch.waitForExistence(timeout: 30)
+    }
+
+    private func save(_ name: String) {
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        XCTAssertNoThrow(try png.write(to: URL(fileURLWithPath: shots).appendingPathComponent("\(name).png")))
+    }
+}

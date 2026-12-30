@@ -7,8 +7,9 @@ project = Xcodeproj::Project.open(path)
 app = project.targets.find { |t| t.name == "NoScroll" }
 tests = project.new_target(:ui_test_bundle, "NoScrollUITests", :ios, "17.0")
 tests.add_dependency(app)
-file = project.main_group.new_file("UITests/ScreensUITests.swift")
-tests.source_build_phase.add_file_reference(file)
+["ScreensUITests", "WebPageUITests", "WhitePageUITests"].each do |name|
+  tests.source_build_phase.add_file_reference(project.main_group.new_file("UITests/#{name}.swift"))
+end
 tests.build_configurations.each do |c|
   c.build_settings.merge!(
     "PRODUCT_NAME" => "NoScrollUITests",

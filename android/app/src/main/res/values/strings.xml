@@ -11,6 +11,11 @@
     <!-- Shown in Android's own accessibility settings screen. -->
     <string name="accessibility_description">publik NoScroll checks which app is in the foreground so it can show your shield screen when you open an app you have chosen to set aside. It cannot read the contents of any app, and never taps or acts inside one.</string>
 
+    <!-- In the place of a page that did not arrive. -->
+    <string name="page_not_loaded">This page did not load. Check your internet.</string>
+    <string name="page_try_again">Try Again</string>
+    <string name="page_loading">Loading…</string>
+
     <string name="status_button">Status</string>
     <string name="switch_service_button">Switch to %1$s</string>
     <string name="status_title">What is blocked</string>

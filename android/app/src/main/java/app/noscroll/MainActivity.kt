@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import app.noscroll.publik.Publik
 import app.noscroll.publik.PublikGateView
@@ -16,6 +17,7 @@ import app.noscroll.shield.AccessibilityStatus
 import app.noscroll.shield.ShieldSettings
 import app.noscroll.shield.StatusActivity
 import app.noscroll.web.EngineInjector
+import app.noscroll.web.PageFrame
 import app.noscroll.web.SessionCookieJar
 import app.noscroll.web.WrappedWebViewClient
 import kotlinx.coroutines.launch
@@ -43,6 +45,7 @@ private fun serviceLabel(service: String) = if (service == "youtube") "YouTube" 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var page: PageFrame
     private lateinit var wrappedClient: WrappedWebViewClient
     private lateinit var cookieJar: SessionCookieJar
     private lateinit var settings: ShieldSettings
@@ -50,6 +53,8 @@ class MainActivity : AppCompatActivity() {
     private var statusButton: Button? = null
 
     private var currentService = "instagram"
+    private var signedIn = false
+    private var pageEnded = false // the process of the page, while the app was in the background
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,11 +68,11 @@ class MainActivity : AppCompatActivity() {
         // Signed in earlier in this process (for example, the Shield's "open" button or a recreated
         // activity): go straight to the app; the gate does not show again.
         if (Publik.signedInThisProcess) {
-            startApp()
+            signedIn = true
             return
         }
         if (Publik.GATE_OPTIONAL) {
-            startApp()
+            signedIn = true
             lifecycleScope.launch { Publik.resume(this@MainActivity) }
             return
         }
@@ -75,8 +80,17 @@ class MainActivity : AppCompatActivity() {
         setContentView(gate.view)
         lifecycleScope.launch {
             Publik.ensureSignedIn(this@MainActivity, gate)
-            startApp()
+            signedIn = true
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) enter()
         }
+    }
+
+    /**
+     * The step "Found a bug? Have an idea?" (PublikReport.kt) comes one time, before the web view: a service that
+     * loads and plays behind it would disturb. When it closes, onResume comes here again and the app starts.
+     */
+    private fun enter() {
+        if (!PublikReport.showStepOnce(this)) startApp()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -105,6 +119,8 @@ class MainActivity : AppCompatActivity() {
             webViewClient = wrappedClient
             addJavascriptInterface(EngineInjector.Bridge(), "NoScrollAndroid")
         }
+        page = PageFrame(this, webView)
+        page.onProcessEnd = { if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) recreate() else pageEnded = true }
 
         switchServiceButton = Button(this).apply {
             isAllCaps = false
@@ -141,7 +157,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 addView(bar, LinearLayout.LayoutParams(fill, wrap))
                 addView(PublikUpdate.Card(context, false), LinearLayout.LayoutParams(fill, wrap))
-                addView(webView, LinearLayout.LayoutParams(fill, 0, 1f))
+                addView(page, LinearLayout.LayoutParams(fill, 0, 1f))
             },
         )
 
@@ -160,8 +176,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadService(service: String) {
         switchServiceButton.text = getString(R.string.switch_service_button, serviceLabel(otherService(service)))
-        EngineInjector.install(this, webView, wrappedClient, service)
-        webView.loadUrl(homeUrl(service))
+        EngineInjector.install(this, webView, page, wrappedClient, service)
+        page.load(homeUrl(service))
         PublikReport.page(serviceLabel(service))
     }
 
@@ -178,8 +194,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (pageEnded) {
+            pageEnded = false
+            recreate()
+            return
+        }
+        if (signedIn && !::webView.isInitialized) enter()
         labelStatusButton()
-        if (::webView.isInitialized) PublikReport.page(serviceLabel(currentService))
+        if (::page.isInitialized) {
+            PublikReport.page(serviceLabel(currentService))
+            page.tryAgain()
+        }
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

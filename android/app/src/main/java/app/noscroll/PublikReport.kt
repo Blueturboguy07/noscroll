@@ -8,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -63,6 +64,19 @@ import kotlin.math.roundToInt
 
 private const val APP_SLUG = "noscroll"
 
+/** The texts of the step and the new texts of the page. %s is the name of the app. */
+class ReportWords(
+    val stepTitle: String = "Found a bug? Have an idea?",
+    val stepText: String = "Press this button at the top right at any time. Tell us what is broken, what you miss, or what you think of %s.",
+    val stepAnswer: String = "Leave your email, and we will respond to you within 24 hours.",
+    val stepSend: String = "Send Feedback",
+    val stepOk: String = "Got It",
+    val what: String = "What went wrong, or what is your idea?",
+    val whatHint: String = "What did you do? What happened? What do you want to see?",
+    val emailHint: String = "We will respond to you within 24 hours",
+    val answer: String = "We will respond to you within 24 hours.",
+)
+
 /** What the page shows. It stays when the page closes, until it is sent. */
 object PublikReport {
     const val TITLE = "Report a Bug"
@@ -75,6 +89,9 @@ object PublikReport {
     @JvmStatic var installKey: () -> String? = { null }
     /** The background and the text color of the page, for dark = true and false. */
     @JvmStatic var colors: (Boolean) -> Pair<Int, Int> = { dark -> if (dark) 0xFF121212.toInt() to 0xFFF2F2F2.toInt() else 0xFFFFFFFF.toInt() to 0xFF161616.toInt() }
+
+    /** An app with other languages, or with its button in another place, gives its own texts here. */
+    @JvmStatic var words: (Context) -> ReportWords = { ReportWords() }
 
     enum class State { WRITE, SENDING, SENT }
     var text = ""
@@ -103,6 +120,24 @@ object PublikReport {
     @JvmStatic fun open(context: Context) {
         val inside = generateSequence(context) { (it as? ContextWrapper)?.baseContext }.any { it is Activity }
         context.startActivity(Intent(context, ReportActivity::class.java).apply { if (!inside) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+    }
+
+    // The step "Found a bug? Have an idea?": one time for each install.
+    internal const val STEP = "publik-feedback-step"
+    internal var stepClosed = false // if the settings cannot be written, the step comes one time for each start
+    internal fun stepDue(store: SharedPreferences) = !stepClosed && !store.getBoolean(STEP, false)
+    internal fun stepSeen(store: SharedPreferences) { stepClosed = true; store.edit().putBoolean(STEP, true).apply() }
+    private fun store(context: Context) = context.getSharedPreferences(STEP, Context.MODE_PRIVATE)
+    /** True until the person closes the step. */
+    @JvmStatic fun stepDue(context: Context) = stepDue(store(context))
+    /** Only an app that draws the step itself calls it, when the person closes the step. */
+    @JvmStatic fun stepSeen(context: Context) = stepSeen(store(context))
+
+    /** Shows the step as a full page, one time for each install. Call it when a main page is open and nothing runs or lies over it. True when it opens. */
+    @JvmStatic fun showStepOnce(activity: Activity): Boolean {
+        if (activity.isFinishing || !stepDue(activity)) return false
+        activity.startActivity(Intent(activity, ReportActivity::class.java).putExtra(STEP, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        return true
     }
 
     /** The page calls it when it opens. */
@@ -147,7 +182,7 @@ object PublikReport {
     private val hidden = listOf(
         Regex("bearer\\s+\\S+", RegexOption.IGNORE_CASE) to "Bearer [key]",
         Regex("(?<![a-z])(pk_|pat_|pbt_|sk-)[\\w.-]+", RegexOption.IGNORE_CASE) to "[key]",
-        Regex("\\S+@\\S+\\.\\w+") to "[mail]",
+        Regex("\\S+@[^\\s@]+\\.\\w+") to "[mail]",
         Regex("(https?://[^\\s?#]+)[?#]\\S*", RegexOption.IGNORE_CASE) to "$1",
         // IPv6: in brackets with a port, then in full, then with "::". Then IPv4 with a port.
         Regex("\\[[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.]*(?:%\\w+)?\\](?::\\d{1,5})?", RegexOption.IGNORE_CASE) to "[ip]",
@@ -157,6 +192,10 @@ object PublikReport {
         Regex("(\\b(file|content|ph):/{1,3}|\\\\\\\\(?=\\w)|(?<![\\w/.])((~|[a-z]:)[/\\\\]|[/\\\\](users|home|root|data|storage|sdcard|mnt|media|volumes|private|var|tmp)[/\\\\]))((?!: )[^\"\\n])*", RegexOption.IGNORE_CASE) to "[path]",
         // The name of a file without its path, and every name in curly quotes.
         Regex("“[^”\\n]*”|„[^“”\\n]*[“”]|«[^»\\n]*»") to "“...”",
+        // "Couldn't open Anna Miller: denied": all up to ": " is a name, also with no ending. The error behind it often has the name again.
+        Regex("\\b((?:could(?: not|n['’]t)|can(?:not|['’]t)|failed to|unable to) (?:open|place|read|write) )(?!propert|a named|the ['\"]|\"?\\[path\\]\"?:)(.+?)(?=:\\s)(?:: \\2(?=:\\s|$))*", RegexOption.IGNORE_CASE) to "$1[file]",
+        // A word with any ending, and the words before it. Not a version, a host, a type of error or a call in code.
+        Regex("((?:^|\\n|:\\s|(?<!\\w)'|\"|[\"'`][^\\w\\s\"'`]* |https?://\\S+ )(?:(?:could(?: not|n['’]t)|can(?:not|['’]t)|failed to|unable to) \\w+ )?)[^:\"'`\\n]*(?:(?:(?<=\\w)'(?=\\w)|:(?=[^\\s/]))[^:\"'`\\n]*){0,40}[^\\s:\"'`](?<!\\b(?:java|kotlin|android)x?\\.[\\w.\$]{0,80})\\.(?!(?:com|org|net|io)\\b|\\w*(?:error|exception)\\b)(?:[a-z][a-z\\d]+|7z|3ds|3mf|3gp|3fr)(?![a-z\\d_@/\\\\(-]|\\.\\w|:\\d|\\)? is (?:not (?:a (?:function|constructor)|defined|iterable|an object)|undefined|null))", RegexOption.IGNORE_CASE) to "$1[file]",
         Regex("((?<!\\w)'|\")?(?:(?<=['\"])[^'\"\\n]*|[^\\s\"'`<>(]+)\\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|rtf|png|jpe?g|gif|webp|heic|svg|psd|mp3|wav|m4a|flac|midi?|mp4|mov|mkv|webm|zip|srt|epub)\\b", RegexOption.IGNORE_CASE) to "$1[file]",
     )
     internal fun clean(text: String) = hidden.fold(text.take(1000)) { t, (find, put) -> find.replace(t, put) }.replace(Regex("\\s+"), " ").trim()
@@ -249,9 +288,11 @@ class BugButton @JvmOverloads constructor(
     }
 }
 
-/** The page "Report a Bug" with plain views. The button and the menu of the app's icon open it. */
+/** The page "Report a Bug" with plain views. The button and the menu of the app's icon open it. It also shows the step "Found a bug? Have an idea?". */
 class ReportActivity : ComponentActivity() {
     private val report = PublikReport
+    private val words by lazy { report.words(this) }
+    private var step = false
     private var back = 0
     private var ink = 0
     private lateinit var what: EditText
@@ -268,7 +309,8 @@ class ReportActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         super.onCreate(savedInstanceState)
-        title = PublikReport.TITLE
+        step = intent.getBooleanExtra(PublikReport.STEP, false) && report.stepDue(this)
+        title = if (step) words.stepTitle else PublikReport.TITLE
         report.colors(dark()).let { back = it.first; ink = it.second }
         // The page fills the screen, under the bars too. (enableEdgeToEdge needs androidx.activity 1.8, and AppCompat 1.7.0 brings 1.7.0.)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -279,18 +321,41 @@ class ReportActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = isAppearanceLightStatusBars
         }
         if (savedInstanceState == null || report.details.isEmpty()) report.begin(this)
-        show(page())
+        show(if (step) stepPage() else page())
     }
-    /** Two pages can be open: one in the app and one from the menu of its icon. The one in front shows and gets everything. */
     override fun onStart() {
         super.onStart()
+        if (!step) front()
+    }
+    /** Two pages can be open: one in the app and one from the menu of its icon. The one in front shows and gets everything. */
+    private fun front() {
         report.changed = onChange
         if (what.text.toString() != report.text) what.setText(report.text)
         if (email.text.toString() != report.email) email.setText(report.email)
         update()
     }
+    /** "Got It", the back key and Escape close the step. */
+    override fun finish() { if (step) report.stepSeen(this); super.finish() }
     override fun onDestroy() { if (report.changed === onChange) report.changed = {}; super.onDestroy() }
     override fun onKeyUp(code: Int, event: KeyEvent): Boolean = if (code == KeyEvent.KEYCODE_ESCAPE) { finish(); true } else super.onKeyUp(code, event)
+
+    private fun stepPage() = column().apply {
+        val app = packageManager.getApplicationLabel(applicationInfo).toString()
+        val main = column().apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(8)) }
+        val bug = ImageView(context).apply { setImageResource(R.drawable.ic_publik_bug); imageTintList = ColorStateList.valueOf(ink); setPadding(dp(13), dp(13), dp(13), dp(13)); background = shape(back, alpha(ink, 40), 28) }
+        main.addView(bug, LinearLayout.LayoutParams(dp(56), dp(56)))
+        fun line(text: String, size: Float, bold: Boolean, top: Int) = label(text, size, bold).apply { gravity = Gravity.CENTER; setPadding(0, dp(top), 0, 0) }.also(main::addView)
+        ViewCompat.setAccessibilityHeading(line(words.stepTitle, 26f, true, 16), true)
+        line(words.stepText.replace("%s", app), 16f, false, 12)
+        line(words.stepAnswer, 16f, true, 12)
+        addView(ScrollView(context).apply { isFillViewport = true; addView(main) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(main(words.stepSend, second = true) {
+            report.stepSeen(context); step = false
+            title = PublikReport.TITLE
+            show(page()); front()
+        })
+        addView(main(words.stepOk) { finish() }.apply { (layoutParams as LinearLayout.LayoutParams).topMargin = 0; post { requestFocus() } })
+    }
 
     private fun page() = column().apply {
         val head = FrameLayout(context)
@@ -298,11 +363,11 @@ class ReportActivity : ComponentActivity() {
         head.addView(key("×", "Close", 28) { finish() }.apply { textSize = 28f }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.START))
         addView(head, LinearLayout.LayoutParams(-1, dp(56)))
         val form = column().apply { setPadding(dp(16), dp(4), dp(16), dp(24)) }
-        what = field(form, "What went wrong?", "What did you do? What happened? What did you expect?", report.text, PublikReport.MOST, InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) { report.text = it; report.error = "" }
+        what = field(form, words.what, words.whatHint, report.text, PublikReport.MOST, InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) { report.text = it; report.error = "" }
             .apply { minLines = 6; gravity = Gravity.TOP }
         form.addView(label("Screenshots (optional)", 14f, bold = true).apply { setPadding(0, dp(20), 0, dp(8)) })
         pictures = LinearLayout(context).also(form::addView)
-        email = field(form, "Email (optional)", "We write to you when it is fixed", report.email, 320, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { report.email = it }
+        email = field(form, "Email (optional)", words.emailHint, report.email, 320, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) { report.email = it }
         also = label("", 12f, muted = true).apply { setPadding(0, dp(20), 0, 0); setTextIsSelectable(true) }.also(form::addView)
         addView(ScrollView(context).apply { addView(form) }, LinearLayout.LayoutParams(-1, 0, 1f))
         error = label("", 14f).apply { setPadding(dp(16), dp(12), dp(16), 0); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE }.also(::addView)
@@ -347,6 +412,7 @@ class ReportActivity : ComponentActivity() {
         main.addView(label("✓", 32f, color = back).apply { gravity = Gravity.CENTER; background = shape(ink, ink, 32); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(dp(64), dp(64)))
         main.addView(label("Report sent", 26f, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8)); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
         main.addView(label("Thank you. It is now with the people who build $app.", 16f).apply { gravity = Gravity.CENTER })
+        if (report.email.isNotBlank()) main.addView(label(words.answer, 16f).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
         addView(ScrollView(context).apply { isFillViewport = true; addView(main) }, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(main("Done") { finish() })
     }
@@ -370,8 +436,9 @@ class ReportActivity : ComponentActivity() {
         background = InsetDrawable(press(back, line, radius, ink), dp(inset))
         setOnClickListener { run() }
     }
-    private fun main(text: String, run: () -> Unit) = Button(this).apply {
-        this.text = text; textSize = 16f; isAllCaps = false; setTextColor(back); stateListAnimator = null; background = press(ink, ink, 24, back)
+    private fun main(text: String, second: Boolean = false, run: () -> Unit) = Button(this).apply {
+        this.text = text; textSize = 16f; isAllCaps = false; setTextColor(if (second) ink else back); stateListAnimator = null
+        background = if (second) press(back, alpha(ink, 90), 24, ink) else press(ink, ink, 24, back)
         layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(16), dp(12), dp(16), dp(12)) }
         setOnClickListener { run() }
     }

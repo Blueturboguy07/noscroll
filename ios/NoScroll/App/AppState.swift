@@ -94,8 +94,11 @@ final class AppState: ObservableObject {
         guard url.scheme == "noscroll", url.host == "open" else { return }
         let id = url.lastPathComponent
         guard Self.service(id) != nil else { return }
-        tab = .home
-        pendingService = id
+        // The step "Found a bug? Have an idea?" can lie over the app: it goes away first. Under it, no view hears a change.
+        PublikReport.stepAside {
+            self.tab = .home
+            self.pendingService = id
+        }
     }
 
     func bundleVersion(for serviceID: String) -> String {

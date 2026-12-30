@@ -14,10 +14,15 @@
  * On an advance attempt we REDIRECT BACK to the thread rather than silently
  * eating the gesture. A dead gesture reads as a broken app; a redirect reads as
  * intentional.
+ *
+ * A gesture that stays with the item is no advance attempt: its comments scroll,
+ * a long post scrolls, and a person can type a comment. See judge().
  */
 
 export interface IsolateOptions {
   onAdvance: () => void;
+  /** The address of the item itself: the page around the player does not scroll. Not so on a page of comments. */
+  lockPage?: boolean;
   /** px of movement before a touch counts as an advance attempt */
   threshold?: number;
 }
@@ -33,12 +38,86 @@ const ADVANCE_KEYS = new Set([
   'k',
 ]);
 
+const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'k']);
+
+/** A sheet over the item: its comments, the share list, a menu. */
+const SHEET = "[role='dialog'], [aria-modal='true']";
+const TEXT_FIELD = "input, textarea, select, [role='textbox'], [contenteditable]:not([contenteditable='false'])";
+
 let teardown: Array<() => void> = [];
 let active = false;
+let lock: HTMLStyleElement | null = null;
 
 function stop(e: Event): void {
   e.preventDefault();
   e.stopPropagation();
+}
+
+const isScroller = (el: Element): boolean =>
+  el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY);
+
+/** The site can keep the page before this one, hidden. */
+const isShown = (el: Element | null): boolean => el?.checkVisibility?.() ?? true;
+
+/** An area that scrolls and holds no more than one post has no next item. A video outside a post is a player of Reels. */
+function hasNoNext(area: Element): boolean {
+  return (
+    [...area.querySelectorAll('article')].filter(isShown).length < 2 &&
+    [...area.querySelectorAll('video')].every((v) => v.closest('article') || !isShown(v.parentElement))
+  );
+}
+
+/** The sheet around `target`. It lies over an item; a player of Reels can be in a dialog itself, and that is no sheet. */
+function sheetOf(target: Element | null): Element | null {
+  const dialog = target?.closest(SHEET);
+  return dialog && [...document.querySelectorAll('article, video')].some((i) => !dialog.contains(i)) ? dialog : null;
+}
+
+/** The areas around `target` that scroll, from the inside out, without the page itself. */
+function scrollersOf(target: Element | null): HTMLElement[] {
+  const all: HTMLElement[] = [];
+  for (let a = target; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+    if (isScroller(a)) all.push(a as HTMLElement);
+  }
+  return all;
+}
+
+/**
+ * The comments or the caption around the finger keep it at their end: the browser takes the gesture, and nothing
+ * behind them moves. A preventDefault at the end is no way to do that: then the browser does not take the gesture,
+ * and the player of Instagram (pointer events) gets the whole swipe.
+ */
+function contain(target: Element | null): boolean {
+  if (hasNoNext(document.documentElement)) return false;
+  const sheet = sheetOf(target);
+  const areas = scrollersOf(target);
+  const player = areas.findIndex((a) => !sheet?.contains(a) && !hasNoNext(a));
+  const list = areas[(player < 0 ? areas.length : player) - 1];
+  list?.style.setProperty('overscroll-behavior-y', 'contain', 'important');
+  return list !== undefined;
+}
+
+/** False on a page with a player that moves by itself, not with scrolling: there the browser must take the gesture. */
+function canScrollBehind(target: Element | null): boolean {
+  const page = document.documentElement;
+  if (scrollersOf(target).length > 0) return true;
+  return page.scrollHeight > page.clientHeight && getComputedStyle(page).overflowY !== 'hidden';
+}
+
+/**
+ * What a gesture on `target` does. `down`: the content below comes into view.
+ *   scroll   it moves a sheet, or an area that has no next item: the page of one post, a list of comments
+ *   hold     a sheet or a list is at its end, and the gesture would now move the player of Reels behind it
+ *   advance  it is an attempt to get to the next item
+ */
+function judge(target: Element | null, down: boolean): 'scroll' | 'hold' | 'advance' {
+  const areas = scrollersOf(target);
+  const moved =
+    areas.find((a) => (down ? a.scrollHeight - a.clientHeight - a.scrollTop : a.scrollTop) > 1) ??
+    document.documentElement;
+  const sheet = sheetOf(target);
+  if (sheet?.contains(moved) || hasNoNext(moved)) return 'scroll';
+  return sheet || (areas[0] && hasNoNext(areas[0])) ? 'hold' : 'advance';
 }
 
 export function isIsolationActive(): boolean {
@@ -46,11 +125,18 @@ export function isIsolationActive(): boolean {
 }
 
 export function enableIsolation(opts: IsolateOptions): void {
+  const setLock = () => {
+    if (lock) lock.media = opts.lockPage === false ? 'not all' : '';
+  };
+  setLock();
   if (active) return;
   active = true;
   const threshold = opts.threshold ?? 24;
+  let startX = 0;
   let startY = 0;
   let fired = false;
+  let contained = false;
+  let letGo = false;
 
   const fire = () => {
     if (fired) return;
@@ -62,12 +148,32 @@ export function enableIsolation(opts: IsolateOptions): void {
     opts.onAdvance();
   };
 
+  const targetOf = (e: Event): Element | null => (e.target instanceof Element ? e.target : null);
+
+  /** True when the gesture stays with the item: NoScroll lets it go, or only holds it at the end of a sheet. */
+  const stays = (e: Event, down: boolean, hold = true): boolean => {
+    const what = judge(targetOf(e), down);
+    if (what === 'hold' && hold && e.cancelable) e.preventDefault();
+    return what !== 'advance';
+  };
+
   const onTouchStart = (e: TouchEvent) => {
+    startX = e.touches[0]?.clientX ?? 0;
     startY = e.touches[0]?.clientY ?? 0;
     fired = false;
+    letGo = false;
+    contained = contain(targetOf(e));
   };
   const onTouchMove = (e: TouchEvent) => {
     const y = e.touches[0]?.clientY ?? 0;
+    const x = e.touches[0]?.clientX ?? 0;
+    // The page scrolls already with this gesture. A new finger on a page that still glides is not cancelable
+    // either, but nobody has looked at it: it can be on the way to the next post.
+    if (letGo && !e.cancelable) return;
+    // A sheet with nothing to scroll cannot keep the finger. Hold it here, when the page behind can scroll.
+    const upright = Math.abs(y - startY) > Math.abs(x - startX);
+    letGo = stays(e, y < startY, upright && !contained && canScrollBehind(targetOf(e)));
+    if (letGo) return;
     if (Math.abs(y - startY) > threshold) {
       stop(e);
       fire();
@@ -76,11 +182,14 @@ export function enableIsolation(opts: IsolateOptions): void {
     }
   };
   const onWheel = (e: WheelEvent) => {
+    if (stays(e, e.deltaY > 0, e.deltaY !== 0)) return;
     stop(e);
     if (Math.abs(e.deltaY) > 4) fire();
   };
   const onKey = (e: KeyboardEvent) => {
     if (!ADVANCE_KEYS.has(e.key)) return;
+    if (e.target instanceof Element && e.target.closest(TEXT_FIELD)) return;
+    if (stays(e, !UP_KEYS.has(e.key))) return;
     stop(e);
     fire();
   };
@@ -99,15 +208,21 @@ export function enableIsolation(opts: IsolateOptions): void {
   add('wheel', onWheel);
   add('keydown', onKey);
 
-  // Kill scroll-snap paging and overflow scrolling at the document level.
-  const style = document.createElement('style');
-  style.setAttribute('data-noscroll', 'isolation');
-  style.textContent = `
-    html, body { overflow: hidden !important; overscroll-behavior: none !important; }
-    * { scroll-snap-type: none !important; }
-  `;
-  document.documentElement.appendChild(style);
-  teardown.push(() => style.remove());
+  // Kill scroll-snap paging, and overflow scrolling at the document level. A post is as long as it is, and the
+  // photos in it may snap.
+  const css = (text: string): HTMLStyleElement => {
+    const style = document.createElement('style');
+    style.setAttribute('data-noscroll', 'isolation');
+    style.textContent = text;
+    document.documentElement.appendChild(style);
+    teardown.push(() => style.remove());
+    return style;
+  };
+  css(':not(article *) { scroll-snap-type: none !important; }');
+  lock = css(
+    'html:not(:has(article)), html:not(:has(article)) body { overflow: hidden !important; overscroll-behavior: none !important; }',
+  );
+  setLock();
 
   // Drop prefetch/preload hints for the next item.
   const killPrefetch = () => {
@@ -131,4 +246,5 @@ export function disableIsolation(): void {
     }
   }
   teardown = [];
+  lock = null;
 }

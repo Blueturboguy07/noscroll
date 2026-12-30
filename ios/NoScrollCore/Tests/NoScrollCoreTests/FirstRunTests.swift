@@ -215,6 +215,9 @@ final class FirstRunTests: XCTestCase {
         struct Service { let id: String; let name: String }
         let services = [("instagram", "Instagram"), ("youtube", "YouTube"), ("tiktok", "TikTok"),
                         ("facebook", "Facebook"), ("linkedin", "LinkedIn")].map { Service(id: $0.0, name: $0.1) }
+        // The app closes the feedback step first (PublikReport.swift), then it opens the service.
+        nonisolated(unsafe) var steppedAside = 0
+        enum PublikReport { static func stepAside(then: () -> Void) { steppedAside += 1; then() } }
         struct AppState {
             static func service(_ id: String) -> Service? { services.first { $0.id == id } }
             var tab = Tab.you
@@ -231,7 +234,9 @@ final class FirstRunTests: XCTestCase {
             var family = Family.systemSmall
             let url: URL? = \(link)
             state = AppState(); selection = "instagram"; openService = nil
+            steppedAside = 0
             state.handle(url: url!)
+            precondition(steppedAside == 1, "the feedback step goes away before " + service.id + " opens")
             openPending(state.pendingService)
             precondition(state.tab == .home && selection == service.id, "widget selects " + service.id)
             precondition(openService?.id == service.id && state.pendingService == nil, "widget opens " + service.id)

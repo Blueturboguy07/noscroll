@@ -181,6 +181,14 @@ export function enableIsolation(opts: IsolateOptions): void {
       stop(e);
     }
   };
+  // A quick swipe can end before the browser takes the gesture: then no pointercancel comes, and the player gets a
+  // pointerup with the whole swipe. It belonged to the comments or the caption, so the player gets the pointercancel.
+  const onPointerUp = (e: PointerEvent) => {
+    const moved = Math.abs(e.clientY - startY);
+    if (!contained || e.pointerType !== 'touch' || moved <= Math.max(threshold, Math.abs(e.clientX - startX))) return;
+    stop(e);
+    e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
+  };
   const onWheel = (e: WheelEvent) => {
     if (stays(e, e.deltaY > 0, e.deltaY !== 0)) return;
     stop(e);
@@ -205,6 +213,7 @@ export function enableIsolation(opts: IsolateOptions): void {
 
   add('touchstart', onTouchStart);
   add('touchmove', onTouchMove);
+  add('pointerup', onPointerUp);
   add('wheel', onWheel);
   add('keydown', onKey);
 

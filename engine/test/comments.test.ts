@@ -148,6 +148,27 @@ describe('There is still no way to the next item', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  // About 1 of 40 quick swipes ends before the browser takes the finger: the player got a pointerup with the whole swipe.
+  it.each([
+    ['a swipe that ends too early at the end of a caption', 440, ['pointerdown', 'pointercancel']],
+    ['a tap in the caption', 497, ['pointerdown', 'pointerup']],
+  ])('%s', (_name, end, expected) => {
+    open('https://www.instagram.com/reel/Cabc123/', PLAYER);
+    const player = document.querySelector('#player')!;
+    player.insertAdjacentHTML('beforeend', LIST);
+    size('player', 0);
+    size('list', 600);
+    const got: string[] = [];
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel']) player.addEventListener(type, () => got.push(type));
+    const text = document.querySelector('#comment')!;
+    const finger = (type: string, clientY: number) =>
+      text.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', clientX: 100, clientY }));
+    finger('pointerdown', 500);
+    swipe('#comment');
+    finger('pointerup', end);
+    expect(got).toEqual(expected);
+  });
+
   it('two comments have no list that can hold the finger: they do not move the Reel behind them', () => {
     open('https://www.instagram.com/reel/Cabc123/', PLAYER);
     document.querySelector('#player')!.insertAdjacentHTML('beforeend', "<div role='dialog'><p id='comment'></p></div>");

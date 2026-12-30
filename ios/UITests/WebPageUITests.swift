@@ -126,7 +126,12 @@ final class WebPageUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 20), "no report page")
         text.tap()
         text.typeText("My text")
-        app.open(URL(string: "noscroll://open/instagram")!)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        // Not app.open: that starts the app again, and then nothing lies over it.
+        XCUIDevice.shared.system.open(URL(string: "noscroll://open/instagram")!)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        if ask.waitForExistence(timeout: 5) { ask.tap() }
         XCTAssertTrue(sees("Feed page"), "the widget tap does nothing")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(bug.waitForExistence(timeout: 20))

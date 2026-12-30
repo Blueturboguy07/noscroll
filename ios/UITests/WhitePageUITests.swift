@@ -99,8 +99,13 @@ final class WhitePageUITests: XCTestCase {
         open()
         let close = app.buttons["Close"].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 90), "no Safari sheet")
-        sleep(2)
-        close.tap()
+        // The sheet is a page of Safari: close.tap() finds no place to press there, so press the middle of the button.
+        for _ in 1...3 where close.exists {
+            sleep(2)
+            close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            _ = close.waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(close.exists, "the Safari sheet stays")
         XCTAssertTrue(message.waitForExistence(timeout: 20), "white page, no message")
         write("", to: "trouble")
         tryAgain.tap()

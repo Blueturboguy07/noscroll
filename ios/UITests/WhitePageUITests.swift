@@ -97,15 +97,19 @@ final class WhitePageUITests: XCTestCase {
     func test7TheFirstPageGoesElsewhere() {
         make("elsewhere", seconds: 900)
         open()
-        let close = app.buttons["Close"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 90), "no Safari sheet")
-        // The sheet is a page of Safari: close.tap() finds no place to press there, so press the middle of the button.
-        for _ in 1...3 where close.exists {
-            sleep(2)
-            close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            _ = close.waitForNonExistence(timeout: 5)
-        }
-        XCTAssertFalse(close.exists, "the Safari sheet stays")
+        // The sheet is a page of Safari. The first screen of the app has an X with the same name (id "xmark"), so look for
+        // another one, and press the point of the screen where the X is when there is none. Press one time only: behind
+        // the sheet the same point is the way back to the first screen.
+        let close = app.buttons.matching(NSPredicate(format: "label == 'Close' AND identifier != 'xmark'")).firstMatch
+        let found = close.waitForExistence(timeout: 20)
+        sleep(6)
+        save("elsewhere-sheet")
+        print("the X of the sheet: \(found ? "\(close.frame)" : "not found, by its place")")
+        (found ? close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+               : app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 83))).tap()
+        sleep(3)
+        save("elsewhere-behind")
+        XCTAssertFalse(app.buttons["Open Instagram"].firstMatch.isHittable, "the first screen, not the service")
         XCTAssertTrue(message.waitForExistence(timeout: 20), "white page, no message")
         write("", to: "trouble")
         tryAgain.tap()

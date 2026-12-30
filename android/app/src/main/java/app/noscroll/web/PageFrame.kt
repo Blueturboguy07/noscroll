@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -32,6 +33,7 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     private var wanted = ""
     private var failures = 0
     private var arrived = false
+    private var siteBefore: String? = null
 
     /** Android ended the process of the page. This web view is dead, and the screen needs a new one. */
     var onProcessEnd: () -> Unit = {}
@@ -74,15 +76,17 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     }
 
     fun load(url: String) {
-        webView.stopLoading()
-        // After "Switch to ..." an error of the service before can still be in the queue. It comes first, and then it
-        // changes nothing. Without that turn the page of the service before came back.
-        Handler(Looper.getMainLooper()).post {
-            failures = 0
-            message.visibility = View.GONE
-            ask(url)
-        }
+        siteBefore = Uri.parse(wanted).host
+        failures = 0
+        message.visibility = View.GONE
+        ask(url)
     }
+
+    /**
+     * After "Switch to ..." an error of the service before can still come, until the new page starts. It changes
+     * nothing: without this check the page of the service before came back.
+     */
+    private fun isLate(url: String?) = siteBefore != null && url != null && Uri.parse(url).host == siteBefore
 
     /** "Try Again", the network is back, or the app comes to the front: only while the message waits for that. */
     fun tryAgain() {
@@ -107,12 +111,15 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     }
 
     /** The first part of a page is here. Android says this for a page that failed too, and calls [pageFailed] then. */
-    fun pageStarted() {
+    fun pageStarted(url: String?) {
+        if (isLate(url)) return
+        siteBefore = null
         arrived = true
         main.removeCallbacksAndMessages(null)
     }
 
     fun pageFailed(url: String) {
+        if (isLate(url)) return
         arrived = false
         wanted = url
         val again = failures < WAITS.size

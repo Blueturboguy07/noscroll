@@ -34,6 +34,7 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     private var failures = 0
     private var arrived = false
     private var siteBefore: String? = null
+    private var newScreen: (() -> Unit)? = null
 
     /** Android ended the process of the page. This web view is dead, and the screen needs a new one. */
     var onProcessEnd: () -> Unit = {}
@@ -76,6 +77,7 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
     }
 
     fun load(url: String) {
+        newScreen?.let { return it() }
         siteBefore = Uri.parse(wanted).host
         failures = 0
         message.visibility = View.GONE
@@ -88,9 +90,17 @@ class PageFrame(context: Context, private val webView: WebView) : FrameLayout(co
      */
     private fun isLate(url: String?) = siteBefore != null && url != null && Uri.parse(url).host == siteBefore
 
+    /** The page ends its process again and again. This web view is dead: "Try Again" makes a [newScreen]. */
+    fun stayEnded(newScreen: () -> Unit) {
+        this.newScreen = newScreen
+        main.removeCallbacksAndMessages(null)
+        show(trying = false)
+    }
+
     /** "Try Again", the network is back, or the app comes to the front: only while the message waits for that. */
     fun tryAgain() {
         if (message.visibility != View.VISIBLE || !button.isEnabled) return
+        newScreen?.let { return it() }
         failures = 0
         show(trying = true)
         ask(wanted)

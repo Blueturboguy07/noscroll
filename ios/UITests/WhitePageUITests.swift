@@ -80,6 +80,7 @@ final class WhitePageUITests: XCTestCase {
     /// iOS ends the process of the page. The workflow ends it when it sees the file.
     func test6TheProcessOfThePageEnds() {
         open()
+        XCTAssertTrue(sees("Feed page"), "white page") // the first load can need more than 15 seconds
         app.webViews.buttons["Open post AAA"].firstMatch.tap()
         XCTAssertTrue(sees("Post page"))
         endTheProcess()

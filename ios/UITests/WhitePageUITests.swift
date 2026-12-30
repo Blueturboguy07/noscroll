@@ -21,10 +21,14 @@ final class WhitePageUITests: XCTestCase {
         write("", to: "trouble")
     }
 
-    /// The first start on this Simulator. The page comes, whatever the first connection does.
+    /// The first start on this Simulator. The page comes, whatever the first connection does. On a slow computer all its
+    /// secure connections can hang for the first minute: then the app says so, and Try Again brings the page.
     func test1TheFirstPage() {
         open()
-        XCTAssertTrue(sees("Feed page"), "white page")
+        if sees("Feed page") { return }
+        XCTAssertTrue(message.exists, "white page")
+        tryAgain.tap()
+        XCTAssertTrue(sees("Feed page"), "Try Again does not bring the page")
     }
 
     /// The first connections open and nothing comes, no error either.

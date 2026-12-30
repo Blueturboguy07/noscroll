@@ -101,34 +101,51 @@ struct LifeScreen: View {
     @State private var fill: Double = 0
     @State private var revealNumber = false
 
+    /// An iPhone on its side.
+    @Environment(\.verticalSizeClass) private var height
+
     var body: some View {
         VStack(spacing: 0) {
             header
-
-            // Labels are overlaid on the grid, not laid out beside it: they must
-            // map onto the GRID's height, and a sibling column stretches to the
-            // row height instead, which slid every label down a band.
-            // Room for the labels: 56 pt on the left ("24yrs"), 84 pt on the right, so the longest
-            // name ("Scrolling") ends about 18 pt from the edge of the screen.
-            LifeGridView(life: life, progress: fill)
-                .overlay { bandLabels }
-                .padding(.leading, 56)
-                .padding(.trailing, 84)
-
-            Spacer(minLength: 8)
-            number
-            legend.padding(.top, 12)
-            Spacer(minLength: 8)
-
-            PrimaryButton(title: "Take it back", tint: Theme.scrolling, foreground: .white) {
-                onContinue()
+            if height == .compact {
+                // Above the number the grid has no room there: no box fits, and the labels lie on each other.
+                HStack(spacing: 0) {
+                    grid.padding(.bottom, 8)
+                    VStack(spacing: 0) { result }
+                }
+            } else {
+                grid
+                result
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 8)
         }
         .readableWidth(640)
         .background(Theme.paper)
         .task { await runBuildAnimation() }
+    }
+
+    // Labels are overlaid on the grid, not laid out beside it: they must
+    // map onto the GRID's height, and a sibling column stretches to the
+    // row height instead, which slid every label down a band.
+    // Room for the labels: 56 pt on the left ("24yrs"), 84 pt on the right, so the longest
+    // name ("Scrolling") ends about 18 pt from the edge of the screen.
+    private var grid: some View {
+        LifeGridView(life: life, progress: fill)
+            .overlay { bandLabels }
+            .padding(.leading, 56)
+            .padding(.trailing, 84)
+    }
+
+    @ViewBuilder private var result: some View {
+        Spacer(minLength: 8)
+        number
+        legend.padding(.top, 12)
+        Spacer(minLength: 8)
+
+        PrimaryButton(title: "Take it back", tint: Theme.scrolling, foreground: .white) {
+            onContinue()
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
     }
 
     private func runBuildAnimation() async {
@@ -171,11 +188,7 @@ struct LifeScreen: View {
     /// vertical midpoint of its own colour run.
     private var bandLabels: some View {
         GeometryReader { geo in
-            let total = CGFloat(max(life.totalWeeks, 1))
-            ForEach(labelled) { band in
-                let mid = (CGFloat(weeksBefore(band)) + CGFloat(band.weeks) / 2) / total
-                let y = mid * geo.size.height
-
+            ForEach(labels(height: geo.size.height), id: \.band.id) { band, y in
                 Text("\(band.roundedYears)yrs")
                     .font(Theme.body(13, .semibold))
                     .foregroundStyle(Theme.inkSoft)
@@ -192,18 +205,19 @@ struct LifeScreen: View {
         }
     }
 
-    /// Bands large enough to carry a label without colliding with its neighbour.
-    private var labelled: [LifeInWeeks.Band] {
-        life.bands.filter { $0.kind != .free && $0.weeks > 120 }
-    }
-
-    private func weeksBefore(_ band: LifeInWeeks.Band) -> Int {
-        var n = 0
-        for b in life.bands {
-            if b.kind == band.kind { break }
-            n += b.weeks
+    /// Bands large enough to carry a label, each at the middle of its band. A label is 15 pt high at least: on a small
+    /// grid it moves down, under the label before it.
+    private func labels(height: CGFloat) -> [(band: LifeInWeeks.Band, y: CGFloat)] {
+        let total = CGFloat(max(life.totalWeeks, 1))
+        var labels: [(band: LifeInWeeks.Band, y: CGFloat)] = []
+        var weeksBefore = 0
+        for band in life.bands {
+            let mid = (CGFloat(weeksBefore) + CGFloat(band.weeks) / 2) / total * height
+            weeksBefore += band.weeks
+            guard band.kind != .free, band.weeks > 120 else { continue }
+            labels.append((band, max(mid, (labels.last?.y ?? -15) + 15)))
         }
-        return n
+        return labels
     }
 
     private var number: some View {

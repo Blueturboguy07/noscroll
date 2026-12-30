@@ -27,7 +27,10 @@ final class WrappedWebViewController: UIViewController {
     // A page that does not arrive: see "A page that does not arrive".
     private var wanted: URL?
     private var pageIsOn = false
+    private var isWhite = true
     private var failures = 0
+    private var ends = 0
+    private var lastEnd = Date.distantPast
     private var later: DispatchWorkItem?
     private var notLoaded: (UIView & UIContentView)?
     private let network = NWPathMonitor()
@@ -121,10 +124,7 @@ final class WrappedWebViewController: UIViewController {
             self, selector: #selector(keepPage),
             name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(
-            self, selector: #selector(dropKeptPage),
-            name: UIApplication.willEnterForegroundNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(tryAgain),
+            self, selector: #selector(comeBack),
             name: UIApplication.willEnterForegroundNotification, object: nil)
         network.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
@@ -158,7 +158,8 @@ final class WrappedWebViewController: UIViewController {
         webView.load(URLRequest(url: homeURL()))
     }
 
-    private var stateKey: String { "noscroll.state.\(session.id.uuidString)" }
+    private static let statePrefix = "noscroll.state."
+    private var stateKey: String { Self.statePrefix + session.id.uuidString }
 
     /// The page for the case that the web process ends while this screen is open.
     private func saveState() {
@@ -176,14 +177,33 @@ final class WrappedWebViewController: UIViewController {
         UserDefaults.standard.set(["page": state, "at": Date()], forKey: stateKey)
     }
 
-    @objc private func dropKeptPage() { UserDefaults.standard.removeObject(forKey: stateKey) }
+    private func dropKeptPage() { UserDefaults.standard.removeObject(forKey: stateKey) }
+
+    @objc private func comeBack() {
+        dropKeptPage()
+        ends = 0 // iOS ends pages while the app is in the background: that is no fault of the page
+        tryAgain()
+    }
 
     /// The page that was open when iOS ended the app, one time, and not later than ten minutes after that.
     private func takeKeptPage() -> Data? {
-        let kept = UserDefaults.standard.dictionary(forKey: stateKey)
+        let kept = Self.keptPage(stateKey)
         dropKeptPage()
+        return kept
+    }
+
+    private static func keptPage(_ key: String) -> Data? {
+        let kept = UserDefaults.standard.dictionary(forKey: key)
         guard let at = kept?["at"] as? Date, (0..<600).contains(Date().timeIntervalSince(at)) else { return nil }
         return kept?["page"] as? Data
+    }
+
+    /// At the start of the app: a page of a service that nobody opened again does not stay on the disk.
+    static func dropOldPages() {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys
+        where key.hasPrefix(statePrefix) && keptPage(key) == nil {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     // MARK: - A page that does not arrive
@@ -230,7 +250,10 @@ final class WrappedWebViewController: UIViewController {
     private func pageFailed(_ error: Error) {
         switch ((error as NSError).domain, (error as NSError).code) {
         case (NSURLErrorDomain, NSURLErrorCancelled): break // another load took its place
-        case ("WebKitErrorDomain", 102): later?.cancel() // decidePolicyFor stopped it: a link that opens elsewhere
+        case ("WebKitErrorDomain", 102): // decidePolicyFor stopped it: a link that opens elsewhere
+            later?.cancel()
+            // The first page of the service went elsewhere: nothing is behind the Safari sheet.
+            if isWhite || notLoaded != nil { showNotLoaded(trying: false) }
         default: pageFailed()
         }
     }
@@ -259,6 +282,7 @@ final class WrappedWebViewController: UIViewController {
         page.accessibilityViewIsModal = true
         view.addSubview(page)
         notLoaded = page
+        UIAccessibility.post(notification: .screenChanged, argument: page) // VoiceOver reads it
     }
 
     /// Supplied by the caller from the service definition. It used to be a
@@ -325,6 +349,7 @@ extension WrappedWebViewController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         later?.cancel()
         pageIsOn = false
+        isWhite = false
         notLoaded?.removeFromSuperview()
         notLoaded = nil
     }
@@ -348,9 +373,16 @@ extension WrappedWebViewController: WKNavigationDelegate {
         // In these sites most pages open without a load, so the state of the last load is an older page.
         saveState()
         pageIsOn = false
+        isWhite = true
         // It ended again before the page was there: not at once again, and not for ever.
         guard failures == 0 else { return pageFailed() }
         failures = 1
+        // A page can end its process each time, soon after it is there. The third time in a row the home page of the
+        // service comes in its place, and after that the message: not for ever either.
+        ends = Date().timeIntervalSince(lastEnd) < 60 ? ends + 1 : 1
+        lastEnd = Date()
+        if ends > 3 { return showNotLoaded(trying: false) }
+        if ends == 3 { restorationState = nil; dropKeptPage() }
         restoreOrLoad()
     }
 }

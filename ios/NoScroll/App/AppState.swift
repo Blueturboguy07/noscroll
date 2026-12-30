@@ -94,7 +94,8 @@ final class AppState: ObservableObject {
         guard url.scheme == "noscroll", url.host == "open" else { return }
         let id = url.lastPathComponent
         guard Self.service(id) != nil else { return }
-        // The step "Found a bug? Have an idea?" can lie over the app: it goes away first. Under it, no view hears a change.
+        // The step "Found a bug? Have an idea?" or the page "Report a Bug" can lie over the app: it goes away first.
+        // Under it, no view hears a change.
         PublikReport.stepAside {
             self.tab = .home
             self.pendingService = id
@@ -132,6 +133,7 @@ final class AppState: ObservableObject {
         loadEngine()
         loadBundles()
         seedDefaults()
+        WrappedWebViewController.dropOldPages()
     }
 
     func completeOnboarding() {

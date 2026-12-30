@@ -3,6 +3,7 @@ package app.noscroll
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.webkit.WebView
 import android.widget.Button
@@ -17,6 +18,7 @@ import app.noscroll.shield.AccessibilityStatus
 import app.noscroll.shield.ShieldSettings
 import app.noscroll.shield.StatusActivity
 import app.noscroll.web.EngineInjector
+import app.noscroll.web.OldWebView
 import app.noscroll.web.PageFrame
 import app.noscroll.web.SessionCookieJar
 import app.noscroll.web.WrappedWebViewClient
@@ -58,6 +60,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString(SERVICE)?.let { currentService = it }
 
         // Sign in with publik (publik/Publik.kt). Required mode: it comes first, and NoScroll's own
         // screen starts only after the gate lets the person through. Optional mode: no wall; it is
@@ -120,7 +123,13 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(EngineInjector.Bridge(), "NoScrollAndroid")
         }
         page = PageFrame(this, webView)
-        page.onProcessEnd = { if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) recreate() else pageEnded = true }
+        page.onProcessEnd = {
+            when {
+                !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> pageEnded = true
+                comesBack() -> recreate()
+                else -> page.stayEnded { recreate() }
+            }
+        }
 
         switchServiceButton = Button(this).apply {
             isAllCaps = false
@@ -157,6 +166,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 addView(bar, LinearLayout.LayoutParams(fill, wrap))
                 addView(PublikUpdate.Card(context, false), LinearLayout.LayoutParams(fill, wrap))
+                OldWebView.notice(context)?.let { addView(it, LinearLayout.LayoutParams(fill, wrap)) }
                 addView(page, LinearLayout.LayoutParams(fill, 0, 1f))
             },
         )
@@ -179,6 +189,14 @@ class MainActivity : AppCompatActivity() {
         EngineInjector.install(this, webView, page, wrappedClient, service)
         page.load(homeUrl(service))
         PublikReport.page(serviceLabel(service))
+    }
+
+    /** A page can end its process each time, soon after it is there. Three times it comes back, then the message comes. */
+    private fun comesBack(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        ends = if (now - lastEnd < 60_000) ends + 1 else 1
+        lastEnd = now
+        return ends <= 3
     }
 
     private fun homeUrl(service: String) = when (service) {
@@ -209,6 +227,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(SERVICE, currentService)
+    }
+
     override fun onPause() {
         super.onPause()
         if (!::cookieJar.isInitialized) return // still on Sign in with publik
@@ -224,5 +247,10 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val DEFAULT_ACCOUNT = "default"
+        private const val SERVICE = "service"
+
+        // These stay when the screen is made new.
+        private var ends = 0
+        private var lastEnd = 0L
     }
 }

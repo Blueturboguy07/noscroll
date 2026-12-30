@@ -114,6 +114,32 @@ final class WebPageUITests: XCTestCase {
         openFromHome(launch: false)
     }
 
+    // MARK: - A widget tap
+
+    /// The page "Report a Bug" is open. It goes away, its text stays, and the service opens.
+    func testAWidgetTapWhileTheReportPageIsOpen() {
+        app.launch()
+        let bug = app.buttons["Report a Bug"].firstMatch
+        XCTAssertTrue(bug.waitForExistence(timeout: 120), "no home screen")
+        bug.tap()
+        let text = app.textViews["What went wrong, or what is your idea?"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 20), "no report page")
+        text.tap()
+        text.typeText("My text")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        // Not app.open: that starts the app again, and then nothing lies over it.
+        XCUIDevice.shared.system.open(URL(string: "noscroll://open/instagram")!)
+        let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"].firstMatch
+        if ask.waitForExistence(timeout: 5) { ask.tap() }
+        XCTAssertTrue(sees("Feed page"), "the widget tap does nothing")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(bug.waitForExistence(timeout: 20))
+        bug.tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        XCTAssertEqual(text.value as? String, "My text")
+    }
+
     // MARK: - Steps
 
     /// A tap on "Open Instagram" on the first screen of NoScroll shows the home page of Instagram.

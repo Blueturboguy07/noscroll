@@ -16,6 +16,10 @@
     <string name="page_try_again">Try Again</string>
     <string name="page_loading">Loading…</string>
 
+    <!-- The web view of the phone is too old. %1$s: its name, "Android System WebView" or "Chrome". -->
+    <string name="old_web_view">Update %1$s. With this old version NoScroll cannot block Reels and Shorts.</string>
+    <string name="old_web_view_update">Update</string>
+
     <string name="status_button">Status</string>
     <string name="switch_service_button">Switch to %1$s</string>
     <string name="status_title">What is blocked</string>

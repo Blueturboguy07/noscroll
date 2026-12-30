@@ -1,0 +1,168 @@
+/**
+ * Reported fault: "Once you've received a reel you can just continue to scroll." Three ways led on from a Reel in a
+ * message (seen on www.instagram.com and read in its scripts, December 2026):
+ * 1. The player follows the pointer events. They come also when the touch is stopped, so each swipe went back AND
+ *    moved the player to the next Reel, and the person saw that one.
+ * 2. Instagram builds the address of a Reel with the name of its owner: /<name>/reel/<id>/. NoScroll knew only
+ *    /reel/<id>/, so nothing stopped the person there.
+ * 3. When the player goes to the next Reel, it puts the new address in the place of the old one (replaceState).
+ *    NoScroll took that for a new Reel that somebody opened.
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { start, stop } from '../src/engine.js';
+import type { RuleBundle } from '../src/types.js';
+
+const rules = JSON.parse(
+  readFileSync(join(import.meta.dirname, '..', '..', 'rules/instagram.json'), 'utf8'),
+) as RuleBundle;
+
+const CHAT = '<main><p>a chat</p></main>';
+const PLAYER = "<main><video></video><video></video><p id='name'>friend</p></main>";
+const POST = '<main><article><video></video></article></main>';
+const COMMENTS = "<div role='dialog'><div id='list' style='overflow-y: auto'><p id='comment'>a comment</p></div></div>";
+
+let back: ReturnType<typeof vi.spyOn>;
+let leave: ReturnType<typeof vi.spyOn>;
+
+/** A person taps the Reel in the chat: the page changes its address and draws the player. */
+function open(path: string, html = PLAYER, settings = {}): void {
+  stop();
+  window.happyDOM?.setURL?.('https://www.instagram.com/direct/inbox/');
+  document.body.innerHTML = CHAT;
+  start({ bundle: rules, settings, telemetry: false });
+  history.pushState({}, '', '/direct/t/123/');
+  document.body.innerHTML = html;
+  history.pushState({}, '', path);
+}
+
+/** True when the page gets the gesture. */
+const fire = (target: string, e: Event): boolean => document.querySelector(target)!.dispatchEvent(e);
+
+function swipe(target: string, from = 500, to = 440): boolean {
+  const touch = (type: string, clientY: number) =>
+    fire(target, Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: [{ clientX: 100, clientY }] }));
+  touch('touchstart', from);
+  return touch('touchmove', to);
+}
+
+beforeEach(() => {
+  back = vi.spyOn(history, 'back').mockImplementation(() => {});
+  leave = vi.spyOn(location, 'replace').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  stop();
+});
+
+describe.each(['/reel/Cabc123/', '/friend.name/reel/Cabc123/', '/friend.name/reel/Cabc123/?igsh=x', '/friend.name/p/Cabc123/'])(
+  'A Reel from a message at %s',
+  (path) => {
+    it.each([
+      ['a swipe', () => swipe('video')],
+      ['a quick flick', () => swipe('video', 500, 200)],
+      ['a swipe on the name', () => swipe('#name')],
+      ['the wheel', () => fire('video', new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }))],
+      ['a key', () => fire('video', new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))],
+    ])('%s goes back to the chat', (_name, gesture) => {
+      open(path);
+      expect(gesture()).toBe(false);
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it('its comments scroll, and a tap reaches the page', () => {
+      open(path, PLAYER + COMMENTS);
+      Object.defineProperties(document.getElementById('list')!, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
+      expect(swipe('#comment')).toBe(true);
+      expect(fire('#name', new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(true);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('it opens also with DMs Only', () => {
+      open(path, PLAYER, { 'instagram.dms-only': true });
+      expect(leave).not.toHaveBeenCalled();
+    });
+  },
+);
+
+describe('The player gets no swipe to the next Reel', () => {
+  /** What the player hears while a finger goes from 500 to `end`, in the order of a browser. */
+  function heard(target: string, end: number, x = 100): string[] {
+    const got: string[] = [];
+    for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
+      document.querySelector('main')!.addEventListener(type, () => got.push(type));
+    }
+    const pointer = (type: string, clientX: number, clientY: number) =>
+      fire(target, new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', clientX, clientY }));
+    const touch = (type: string, clientX: number, clientY: number) =>
+      fire(target, Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: [{ clientX, clientY }] }));
+    pointer('pointerdown', 100, 500);
+    touch('touchstart', 100, 500);
+    for (const part of [0.5, 1]) {
+      pointer('pointermove', 100 + (x - 100) * part, 500 + (end - 500) * part);
+      touch('touchmove', 100 + (x - 100) * part, 500 + (end - 500) * part);
+    }
+    pointer('pointerup', x, end);
+    return got;
+  }
+
+  it.each([['up', 200], ['down', 800]])('a swipe %s: the player hears only that it is over', (_name, end) => {
+    open('/reel/Cabc123/');
+    expect(heard('video', end)).toEqual(['pointercancel']);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tap with a little movement stays a tap', () => {
+    open('/reel/Cabc123/');
+    expect(heard('video', 496)).toEqual(['pointerup']);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('a finger to the side still moves the bar of the video', () => {
+    open('/reel/Cabc123/');
+    expect(heard('video', 505, 300)).toEqual(['pointermove', 'pointermove', 'pointerup']);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('a list of comments still hears the finger', () => {
+    open('/reel/Cabc123/', PLAYER);
+    document.querySelector('main')!.insertAdjacentHTML('beforeend', COMMENTS);
+    expect(heard('#comment', 440)).toContain('pointermove');
+  });
+});
+
+describe('The address says that the player went on', () => {
+  // The end of the video, a button "next", a swipe before the video is there: no gesture says it, the address does.
+  it.each([
+    ['/reel/Cabc123/', '/reel/Cnext99/'],
+    ['/friend.name/reel/Cabc123/', '/reel/Cnext99/'],
+    ['/friend.name/reel/Cabc123/', '/other.name/reel/Cnext99/'],
+  ])('from %s to %s goes back to the chat', (path, next) => {
+    open(path);
+    history.replaceState(history.state, '', next);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the short address of the same Reel', '/friend.name/reel/Cabc123/', '/reel/Cabc123/'],
+    ['the next photo of the same post', '/p/Cabc123/', '/p/Cabc123/?img_index=2'],
+    ['the comments of the same Reel', '/reel/Cabc123/', '/reel/Cabc123/comments/'],
+  ])('%s is no next Reel', (_name, path, same) => {
+    open(path);
+    history.replaceState(history.state, '', same);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('a person can open another post from a post, and the profile of the owner', () => {
+    open('/p/Cabc123/', POST);
+    history.pushState({}, '', '/p/Cother1/');
+    history.pushState({}, '', '/friend.name/');
+    history.replaceState({}, '', '/friend.name/?hl=en');
+    history.pushState({}, '', '/friend.name/reel/Cthird1/');
+    expect(back).not.toHaveBeenCalled();
+    expect(leave).not.toHaveBeenCalled();
+  });
+});

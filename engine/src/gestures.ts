@@ -136,6 +136,7 @@ export function enableIsolation(opts: IsolateOptions): void {
   let startY = 0;
   let fired = false;
   let contained = false;
+  let held = false;
   let letGo = false;
 
   const fire = () => {
@@ -162,6 +163,7 @@ export function enableIsolation(opts: IsolateOptions): void {
     startY = e.touches[0]?.clientY ?? 0;
     fired = false;
     letGo = false;
+    held = false;
     contained = contain(targetOf(e));
   };
   const onTouchMove = (e: TouchEvent) => {
@@ -181,11 +183,21 @@ export function enableIsolation(opts: IsolateOptions): void {
       stop(e);
     }
   };
+  // The player of Instagram follows the pointer events, and they come also when the touch is stopped. So it gets no
+  // move to the next item: with it the player went on while the page went back, and the person saw the next Reel.
+  // A finger to the side stays with the player: the bar of the video, or the photos of a post.
+  const onPointerMove = (e: PointerEvent) => {
+    const upright = Math.abs(e.clientY - startY) > Math.abs(e.clientX - startX);
+    if (e.pointerType !== 'touch' || !upright || judge(targetOf(e), e.clientY < startY) !== 'advance') return;
+    held = true;
+    e.stopPropagation();
+  };
   // A quick swipe can end before the browser takes the gesture: then no pointercancel comes, and the player gets a
-  // pointerup with the whole swipe. It belonged to the comments or the caption, so the player gets the pointercancel.
+  // pointerup with the whole swipe. It belonged to the comments or the caption, or it was held, so the player gets
+  // the pointercancel.
   const onPointerUp = (e: PointerEvent) => {
     const moved = Math.abs(e.clientY - startY);
-    if (!contained || e.pointerType !== 'touch' || moved <= Math.max(threshold, Math.abs(e.clientX - startX))) return;
+    if (!(contained || held) || e.pointerType !== 'touch' || moved <= Math.max(threshold, Math.abs(e.clientX - startX))) return;
     stop(e);
     e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
   };
@@ -213,6 +225,7 @@ export function enableIsolation(opts: IsolateOptions): void {
 
   add('touchstart', onTouchStart);
   add('touchmove', onTouchMove);
+  add('pointermove', onPointerMove);
   add('pointerup', onPointerUp);
   add('wheel', onWheel);
   add('keydown', onKey);

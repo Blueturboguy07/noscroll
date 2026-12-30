@@ -8,7 +8,8 @@
  * inside these apps — this shim is what makes route rules work at all.
  */
 
-export type RouteListener = (path: string) => void;
+/** `replaced`: the page put the new address in the place of the old one, so there is no step back to the old one. */
+export type RouteListener = (path: string, replaced: boolean) => void;
 
 const listeners = new Set<RouteListener>();
 let installed = false;
@@ -18,13 +19,13 @@ function currentPath(): string {
   return location.pathname + location.search;
 }
 
-function emit(): void {
+function emit(replaced = false): void {
   const p = currentPath();
   if (p === lastPath) return;
   lastPath = p;
   for (const fn of listeners) {
     try {
-      fn(p);
+      fn(p, replaced);
     } catch {
       /* one bad listener must not stop the others */
     }
@@ -52,12 +53,12 @@ export function installRouteHooks(): void {
 
   history.replaceState = function (this: History, ...args: Parameters<History['replaceState']>) {
     const r = origReplace.apply(this, args);
-    emit();
+    emit(true);
     return r;
   };
 
-  addEventListener('popstate', emit);
-  addEventListener('hashchange', emit);
+  addEventListener('popstate', () => emit());
+  addEventListener('hashchange', () => emit());
 
   // Belt and braces: some frameworks mutate history via internal paths we
   // haven't patched. A cheap poll catches those without a MutationObserver.
@@ -91,6 +92,16 @@ export function isItem(path: string, res: RegExp[]): boolean {
     const m = r.exec(p);
     return m !== null && /^\/?$/.test(p.slice(m.index + m[0].length));
   });
+}
+
+/** Instagram also writes the name of the owner before an item: /<name>/reel/<id>/ is the same item as /reel/<id>/. */
+export function withoutName(path: string): string {
+  return path.replace(/^\/[^/]+(?=\/(?:p|reel)\/[^/?]+)/, '');
+}
+
+/** The id in the address of a post or a Reel of Instagram, or null. */
+export function itemId(path: string): string | null {
+  return /^\/(?:p|reels?)\/([^/?]+)/.exec(withoutName(path))?.[1] ?? null;
 }
 
 /**

@@ -17,7 +17,7 @@ import { configureBridge, send } from './bridge.js';
 import { detach, stopWatchingBoxes } from './detach.js';
 import { clearSweeps, registerSweep, startObserver, stopObserver, sweepNow } from './observer.js';
 import { configureProbe, flush, record } from './probe.js';
-import { compile, installRouteHooks, isItem, matchesAny, onRouteChange, rewrite } from './routes.js';
+import { compile, installRouteHooks, isItem, itemId, matchesAny, onRouteChange, rewrite, withoutName } from './routes.js';
 import { disableIsolation, enableIsolation } from './gestures.js';
 import type {
   DomRemoveSurface,
@@ -41,6 +41,8 @@ let serviceName = '';
 let service: Service | null = null;
 let inert = false;
 let passwordField: Element | null = null;
+/** The one item that is open now, and the way back from it. */
+let open: { id: string | null; leave: () => void } | null = null;
 
 function matchesService(svc: Service): boolean {
   for (const pattern of svc.match) {
@@ -237,6 +239,7 @@ function updatePause(): void {
   if (paused) {
     removeCss();
     disableIsolation();
+    open = null;
   } else {
     applyCss();
   }
@@ -301,7 +304,7 @@ function sweepDom(): void {
 
 /* ------------------------------------------------------------- routing */
 
-function handleRoute(path: string): void {
+function handleRoute(path: string, replaced = false): void {
   if (!service) return;
 
   // Re-check on EVERY route change: an SPA can navigate from a feed into a
@@ -309,6 +312,15 @@ function handleRoute(path: string): void {
   updatePause();
   if (inert) return;
   applyCss(); // the CSS of the new address, before the page draws it
+
+  // The player went on to the next item: then it puts the address of that item in the place of the old one. A
+  // person who opens another post makes a new step in the history.
+  const id = itemId(path);
+  if (replaced && open && id !== null && id !== open.id) {
+    open.leave();
+    return;
+  }
+  const item = withoutName(path);
 
   // 1. rewrites: an address changes to another address
   for (const [name, s] of Object.entries(service.surfaces)) {
@@ -344,7 +356,7 @@ function handleRoute(path: string): void {
     if (s.kind !== 'route-allow-only' || !isEnabled(name, s)) continue;
     const r = s as RouteAllowOnlySurface;
     if (isAuthSurface({ hostname: location.hostname, pathname: path.split('?')[0] })) break;
-    if (!matchesAny(path, compile(r.allow))) {
+    if (!matchesAny(item, compile(r.allow))) {
       send({ type: 'route', path, blocked: true });
       location.replace(r.redirect);
       return;
@@ -357,22 +369,22 @@ function handleRoute(path: string): void {
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (s.kind !== 'isolate' || !isEnabled(name, s)) continue;
     const r = s as IsolateSurface;
-    if (matchesAny(path, compile(r.patterns))) {
+    if (matchesAny(item, compile(r.patterns))) {
       isolate = r;
-      lockPage = isItem(path, compile(r.patterns));
+      lockPage = isItem(item, compile(r.patterns));
       break;
     }
   }
   if (isolate) {
     const target = isolate;
-    enableIsolation({
-      lockPage,
-      onAdvance: () => {
-        if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
-        else history.back();
-      },
-    });
+    const leave = () => {
+      if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
+      else history.back();
+    };
+    open = { id, leave };
+    enableIsolation({ lockPage, onAdvance: leave });
   } else {
+    open = null;
     disableIsolation();
   }
 
@@ -427,6 +439,7 @@ export function stop(): void {
   clearSweeps();
   stopWatchingBoxes();
   passwordField = null;
+  open = null;
   cfg = null;
   service = null;
   serviceName = '';

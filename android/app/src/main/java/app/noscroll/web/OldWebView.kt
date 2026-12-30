@@ -32,7 +32,7 @@ object OldWebView {
             setPadding((16 * dp).toInt(), (4 * dp).toInt(), (12 * dp).toInt(), (4 * dp).toInt())
             val text = TextView(context).apply {
                 text = context.getString(R.string.old_web_view, name)
-                textSize = 15f
+                setTextAppearance(androidx.appcompat.R.style.TextAppearance_AppCompat_Body1)
             }
             addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(Button(context).apply {

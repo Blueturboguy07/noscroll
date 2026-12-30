@@ -26,6 +26,7 @@ import app.noscroll.PublikUpdate
 import app.noscroll.R
 import app.noscroll.publik.Publik
 import app.noscroll.publik.PublikSignInActivity
+import app.noscroll.web.OldWebView
 import app.noscroll.web.RuleHealth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
@@ -98,7 +99,7 @@ class StatusActivity : Activity() {
         )
 
         root.addView(TextView(this).apply {
-            text = getString(R.string.status_inside)
+            text = OldWebView.warning(context) ?: getString(R.string.status_inside)
             textSize = 17f
             setPadding(0, 32, 0, 0)
         })

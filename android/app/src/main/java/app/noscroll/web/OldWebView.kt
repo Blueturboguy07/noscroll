@@ -3,6 +3,7 @@ package app.noscroll.web
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
@@ -21,17 +22,23 @@ object OldWebView {
 
     fun isTooOld(version: String?): Boolean = (version?.substringBefore('.')?.toIntOrNull() ?: NEEDS) < NEEDS
 
+    private fun tooOld(): PackageInfo? = WebView.getCurrentWebViewPackage()?.takeIf { isTooOld(it.versionName) }
+
+    /** The words for the person, or null when the web view is new enough. */
+    fun warning(context: Context): String? = tooOld()?.let {
+        // "Android System WebView", or on some phones "Chrome"
+        context.getString(R.string.old_web_view, it.applicationInfo.loadLabel(context.packageManager))
+    }
+
     /** The message above the page, or null when the web view is new enough. */
     fun notice(context: Context): View? {
-        val webView = WebView.getCurrentWebViewPackage()?.takeIf { isTooOld(it.versionName) } ?: return null
-        // "Android System WebView", or on some phones "Chrome"
-        val name = webView.applicationInfo.loadLabel(context.packageManager)
+        val webView = tooOld() ?: return null
         val dp = context.resources.displayMetrics.density
         return LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding((16 * dp).toInt(), (4 * dp).toInt(), (12 * dp).toInt(), (4 * dp).toInt())
             val text = TextView(context).apply {
-                text = context.getString(R.string.old_web_view, name)
+                text = warning(context)
                 setTextAppearance(androidx.appcompat.R.style.TextAppearance_AppCompat_Body1)
             }
             addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

@@ -12,6 +12,8 @@
        /friend/reel/SSS/     a Reel that a friend sent, with the name of its owner in the address: the same player.
                              At the next Reel it puts the address of that one in the place of the old one. It stays
                              on the screen for 0.6 s after a step back, until the page before is drawn (a guess)
+       /@friend/video/SSS    www.tiktok.com: a video that a friend sent. Other videos stand below it on the page, and
+                             at its end another video starts in its place, with the same address
      Taken from the public pages (Dec 2026): the <article> and the page that scrolls on /p/, the <video> with no
      <article> on /reel/, the sheet with role=dialog, the address of the comments. The comments themselves need an
      account, so their layout is a guess. -->
@@ -32,6 +34,8 @@
   .player { height: 100vh; overflow-y: scroll; scroll-snap-type: y mandatory; }
   .player > div { height: 100vh; scroll-snap-align: start; background: #dfd; }
   .player video { width: 100%; height: 40vh; background: #898; display: block; }
+  .tiktok { height: 60vh; background: #223; color: #fff; overflow: hidden; }
+  .tiktok video { width: 100%; height: 30vh; background: #898; display: block; }
   .swiper { position: relative; height: 100vh; overflow: hidden; touch-action: none; background: #dfd; }
   .swiper video { width: 100%; height: 25vh; background: #898; display: block; }
   .swiper .caption { position: absolute; inset: 40vh 0 auto 0; height: 40vh; overflow: hidden auto; background: #fff; }
@@ -71,6 +75,32 @@ function moveWithTheFinger(player, moved) {
   });
 }
 
+/** A sound of so many seconds with nothing to hear: a video that plays, and ends, with no file. */
+function silence(seconds) {
+  const size = 8000 * seconds;
+  const wav = new DataView(new ArrayBuffer(44 + size));
+  [0x52494646, 0, 0x57415645, 0x666d7420, 0, 0, 0, 0, 0, 0x64617461].forEach((n, i) => wav.setUint32(4 * i, n));
+  [[4, 36 + size], [16, 16], [20, 0x10001], [24, 8000], [28, 8000], [32, 0x80001], [40, size]].forEach(([at, n]) => wav.setUint32(at, n, true));
+  new Uint8Array(wav.buffer, 44).fill(128);
+  return URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+}
+
+function sentVideo() {
+  main.innerHTML = `<div class="tiktok"><h1>Video of a friend</h1><video autoplay playsinline></video><p id="again"></p>
+    <article><p>Text of the video</p></article></div>
+    <h1>You may like</h1>${Array.from({ length: 40 }, (_, i) => `<p>Other video ${i + 1}</p>`).join('')}`;
+  const video = main.querySelector('video');
+  const next = () => { main.querySelector('h1').textContent = 'Another video plays'; };
+  let at = 0;
+  video.addEventListener('pause', () => { if (video.ended) next(); });
+  video.addEventListener('ended', next);
+  video.addEventListener('timeupdate', () => {
+    if (video.currentTime < at) document.getElementById('again').textContent = 'It starts again';
+    at = video.currentTime;
+  });
+  video.src = silence(3);
+}
+
 function draw() {
   const path = location.pathname;
   sheet?.remove();
@@ -85,6 +115,8 @@ function draw() {
     const lines = Array.from({ length: 16 }, (_, i) => `<p>Line ${i + 1}</p>`).join('');
     main.innerHTML = `<div class="swiper"><h1>Player at Reel 1</h1><video></video><div class="caption">${lines}<p>Last line</p></div></div>`;
     moveWithTheFinger(main.firstChild);
+  } else if (path === '/@friend/video/SSS') {
+    sentVideo();
   } else if (path === '/friend/reel/SSS/') {
     main.innerHTML = '<div class="swiper sent"><h1>Player at Reel 1</h1><video></video></div>';
     moveWithTheFinger(main.firstChild, (reel) => history.replaceState(history.state, '', `/reel/SSS${reel}/`));
@@ -95,7 +127,8 @@ function draw() {
   } else {
     main.innerHTML = `<h1>Feed page</h1><button data-go="/p/AAA/comments/">Comments of AAA</button>
       <button data-go="/reel/RRR/">Open reel</button><button data-go="/reel/PPP/">Open caption</button>
-      <button data-go="/friend/reel/SSS/">Open sent reel</button>${post('AAA')}${post('BBB')}`;
+      <button data-go="/friend/reel/SSS/">Open sent reel</button>
+      <button data-go="/@friend/video/SSS">Open sent video</button>${post('AAA')}${post('BBB')}`;
   }
 }
 addEventListener('popstate', () => setTimeout(draw, document.querySelector('.sent') ? 600 : 0));

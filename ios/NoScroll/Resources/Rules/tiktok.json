@@ -67,6 +67,16 @@
             "^/@"
           ]
         },
+        "isolated-player": {
+          "kind": "isolate",
+          "label": "One video at a time",
+          "patterns": [
+            "^/@[^/]*/(?:video|photo)/[^/?]+"
+          ],
+          "leadsOn": true,
+          "onAdvance": "back",
+          "defaultEnabled": true
+        },
         "grayscale": {
           "kind": "style",
           "label": "Grayscale",

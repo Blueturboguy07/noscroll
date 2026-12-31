@@ -94,14 +94,17 @@ export function isItem(path: string, res: RegExp[]): boolean {
   });
 }
 
-/** Instagram also writes the name of the owner before an item: /<name>/reel/<id>/ is the same item as /reel/<id>/. */
+/**
+ * Instagram also writes the name of the owner before an item: /<name>/reel/<id>/ is the same item as /reel/<id>/.
+ * On TikTok the name (/@<name>/video/<id>) is a part of the address, and it stays.
+ */
 export function withoutName(path: string): string {
-  return path.replace(/^\/[^/]+(?=\/(?:p|reel)\/[^/?]+)/, '');
+  return path.replace(/^\/[^/@]+(?=\/(?:p|reel|tv|feature|video)\/[^/?]+)/, '');
 }
 
-/** The id in the address of a post or a Reel of Instagram, or null. */
+/** The id in the address of a post, a Reel or a video of Instagram or TikTok, or null. */
 export function itemId(path: string): string | null {
-  return /^\/(?:p|reels?)\/([^/?]+)/.exec(withoutName(path))?.[1] ?? null;
+  return /^(?:\/@[^/]*)?\/(?:p|reels?|tv|feature|video|photo)\/([^/?]+)/.exec(withoutName(path))?.[1] ?? null;
 }
 
 /**

@@ -43,6 +43,8 @@ let inert = false;
 let passwordField: Element | null = null;
 /** The one item that is open now, and the way back from it. */
 let open: { id: string | null; leave: () => void } | null = null;
+/** The Reels that came one after the other on the Reels tab. Block Reels is off then, so that tab may scroll. */
+const onReelsTab = new Set<string>();
 
 function matchesService(svc: Service): boolean {
   for (const pattern of svc.match) {
@@ -320,6 +322,10 @@ function handleRoute(path: string, replaced = false): void {
     open.leave();
     return;
   }
+  // Instagram opens the Reels tab at /reels/ and puts the address of each Reel in the place of the one before.
+  const isReels = /^\/reels\//.test(path);
+  if (isReels && id !== null && replaced && !open) onReelsTab.add(id);
+  const isTab = isReels && id !== null && onReelsTab.has(id);
   const item = withoutName(path);
 
   // 1. rewrites: an address changes to another address
@@ -367,7 +373,7 @@ function handleRoute(path: string, replaced = false): void {
   let isolate: IsolateSurface | null = null;
   let lockPage = false;
   for (const [name, s] of Object.entries(service.surfaces)) {
-    if (s.kind !== 'isolate' || !isEnabled(name, s)) continue;
+    if (s.kind !== 'isolate' || isTab || !isEnabled(name, s)) continue;
     const r = s as IsolateSurface;
     if (matchesAny(item, compile(r.patterns))) {
       isolate = r;
@@ -382,7 +388,7 @@ function handleRoute(path: string, replaced = false): void {
       else history.back();
     };
     open = { id, leave };
-    enableIsolation({ lockPage, onAdvance: leave });
+    enableIsolation({ lockPage, leadsOn: target.leadsOn, onAdvance: leave });
   } else {
     open = null;
     disableIsolation();
@@ -440,6 +446,7 @@ export function stop(): void {
   stopWatchingBoxes();
   passwordField = null;
   open = null;
+  onReelsTab.clear();
   cfg = null;
   service = null;
   serviceName = '';

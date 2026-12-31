@@ -60,10 +60,10 @@ extension AppState {
     static var isAppStoreBuild: Bool { appStoreBuild }
     static let notInStoreBuild: Set<String> = ["x", "reddit", "snapchat"]
 
-    /// The App Store build shows, for these services, only the switches that block by address (route rules):
-    /// they are reliable. Their page-part rules are not confirmed on the live sites, so they are off and have no switch.
+    /// The App Store build shows, for these services, only the switches that go by address (route rules, and
+    /// "One video at a time"): they are reliable. Their page-part rules are not confirmed on the live sites, so they are off and have no switch.
     static let addressOnlyInStoreBuild: Set<String> = ["tiktok", "facebook", "linkedin"]
-    static let addressKinds: Set<String> = ["route-block", "route-rewrite", "route-allow-only"]
+    static let addressKinds: Set<String> = ["route-block", "route-rewrite", "route-allow-only", "isolate"]
 
     /// The services of this build: every service, less `notInStoreBuild` in the App Store build.
     static let services: [Service] = allServices.filter { !isAppStoreBuild || !notInStoreBuild.contains($0.id) }

@@ -182,7 +182,9 @@
           "label": "One video at a time",
           "patterns": [
             "^/reel/[^/]+",
-            "^/p/[^/]+"
+            "^/reels/(?!(?:audio|video)(?:/|$))[^/?]+",
+            "^/p/[^/]+",
+            "^/(?:tv|feature|video)/[^/]+"
           ],
           "onAdvance": "back",
           "defaultEnabled": true

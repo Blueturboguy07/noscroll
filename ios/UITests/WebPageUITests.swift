@@ -1,7 +1,7 @@
 import XCTest
 
-/// The web page of a service, with a model of Instagram (instagram-model.html) at www.instagram.com: no internet
-/// and no account. .github/scripts/serve-instagram-model.sh sets that up. The build has PUBLIK_GATE_MODE=optional,
+/// The web page of a service, with a model of Instagram (instagram-model.html) at www.instagram.com and at
+/// www.tiktok.com: no internet and no account. .github/scripts/serve-instagram-model.sh sets that up. The build has PUBLIK_GATE_MODE=optional,
 /// so there is no sign-in screen.
 final class WebPageUITests: XCTestCase {
     private let app = XCUIApplication()
@@ -67,6 +67,34 @@ final class WebPageUITests: XCTestCase {
             save("sent-reel-\(swipe)")
             XCTAssertTrue(sees("Feed page"), "a swipe on a sent Reel does not go back")
         }
+    }
+
+    /// TikTok: a swipe on a video that a friend sent showed a long list of other videos, and at its end another video
+    /// started. The switch "One video at a time" of TikTok is in this build, and it is on.
+    func testASentTikTokVideoDoesNotLeadToTheNextOne() {
+        app.launch()
+        app.buttons["Blocks"].firstMatch.tap()
+        let live = app.switches["Block LIVE"].firstMatch // only TikTok has it, and the new switch is below it
+        for _ in 1...12 where !(live.exists && live.isHittable) { app.swipeUp() }
+        dragUp(on: app)
+        save("tiktok-switches")
+        XCTAssertTrue(app.switches.matching(identifier: "One video at a time").allElementsBoundByIndex
+            .contains { $0.frame.minY > live.frame.minY && $0.value as? String == "1" }, "TikTok has no switch that is on")
+
+        app.open(URL(string: "noscroll://open/tiktok")!)
+        XCTAssertTrue(sees("Feed page"), "TikTok does not open")
+        for swipe in 1...3 {
+            press("Open sent video")
+            XCTAssertTrue(sees("Video of a friend"))
+            if swipe == 1 {
+                XCTAssertTrue(sees("It starts again"), "the video does not start again at its end")
+                XCTAssertFalse(app.webViews.staticTexts["Another video plays"].exists, "another video starts at the end")
+                save("tiktok-end")
+            }
+            app.webViews.firstMatch.swipeUp(velocity: swipe == 1 ? .default : .fast)
+            XCTAssertTrue(sees("Feed page"), "a swipe on a sent video does not go back")
+        }
+        save("tiktok-after-swipe")
     }
 
     /// The comments at their end keep the finger: the Reel behind them does not move.
@@ -187,8 +215,8 @@ final class WebPageUITests: XCTestCase {
     }
 
     /// The finger moves on the lower half of the screen, where a sheet has its comments.
-    private func dragUp(_ velocity: XCUIGestureVelocity = .default) {
-        let page = app.webViews.firstMatch
+    private func dragUp(_ velocity: XCUIGestureVelocity = .default, on element: XCUIElement? = nil) {
+        let page = element ?? app.webViews.firstMatch
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
             .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
                    withVelocity: velocity, thenHoldForDuration: 0)

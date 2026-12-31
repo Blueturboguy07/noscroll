@@ -23,6 +23,8 @@ export interface IsolateOptions {
   onAdvance: () => void;
   /** The address of the item itself: the page around the player does not scroll. Not so on a page of comments. */
   lockPage?: boolean;
+  /** The page of the item leads on to other items by itself: IsolateSurface.leadsOn. */
+  leadsOn?: boolean;
   /** px of movement before a touch counts as an advance attempt */
   threshold?: number;
 }
@@ -46,6 +48,7 @@ const TEXT_FIELD = "input, textarea, select, [role='textbox'], [contenteditable]
 
 let teardown: Array<() => void> = [];
 let active = false;
+let leadsOn = false;
 let lock: HTMLStyleElement | null = null;
 
 function stop(e: Event): void {
@@ -61,6 +64,7 @@ const isShown = (el: Element | null): boolean => el?.checkVisibility?.() ?? true
 
 /** An area that scrolls and holds no more than one post has no next item. A video outside a post is a player of Reels. */
 function hasNoNext(area: Element): boolean {
+  if (leadsOn && area === document.documentElement) return false;
   return (
     [...area.querySelectorAll('article')].filter(isShown).length < 2 &&
     [...area.querySelectorAll('video')].every((v) => v.closest('article') || !isShown(v.parentElement))
@@ -129,6 +133,7 @@ export function enableIsolation(opts: IsolateOptions): void {
     if (lock) lock.media = opts.lockPage === false ? 'not all' : '';
   };
   setLock();
+  leadsOn = opts.leadsOn === true;
   if (active) return;
   active = true;
   const threshold = opts.threshold ?? 24;
@@ -174,6 +179,8 @@ export function enableIsolation(opts: IsolateOptions): void {
     if (letGo && !e.cancelable) return;
     // A sheet with nothing to scroll cannot keep the finger. Hold it here, when the page behind can scroll.
     const upright = Math.abs(y - startY) > Math.abs(x - startX);
+    // The other photos of a post are at its side, and the player of TikTok turns them with the touch.
+    if (leadsOn && !upright) return;
     letGo = stays(e, y < startY, upright && !contained && canScrollBehind(targetOf(e)));
     if (letGo) return;
     if (Math.abs(y - startY) > threshold) {
@@ -229,12 +236,19 @@ export function enableIsolation(opts: IsolateOptions): void {
     teardown.push(() => document.removeEventListener(type, wrapped, { capture: true }));
   };
 
+  // At the end of the item the player starts the next one in its place, and the address stays the same. A video that
+  // starts again has no end. The player can take the mark off again, so it comes back while the video plays.
+  const onTimeUpdate = (e: Event) => {
+    if (leadsOn && e.target instanceof HTMLMediaElement) e.target.loop = true;
+  };
+
   add('touchstart', onTouchStart);
   add('touchmove', onTouchMove);
   add('pointermove', onPointerMove);
   add('pointerup', onPointerUp);
   add('wheel', onWheel);
   add('keydown', onKey);
+  add('timeupdate', onTimeUpdate);
 
   // Kill scroll-snap paging, and overflow scrolling at the document level. A post is as long as it is, and the
   // photos in it may snap.
@@ -274,5 +288,6 @@ export function disableIsolation(): void {
     }
   }
   teardown = [];
+  leadsOn = false;
   lock = null;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes www.instagram.com the model page of the UI tests, on this runner and in the Simulator $1 only.
+# Makes www.instagram.com and www.tiktok.com the model page of the UI tests, on this runner and in the Simulator $1 only.
 # Needs sudo, so it is for a CI runner. Never run it on a computer of a person.
 set -euo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "only on a GitHub runner"; exit 1; }
@@ -12,10 +12,10 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.pem -s
   -config <(printf '[req]\ndistinguished_name=d\nx509_extensions=v\n[d]\n[v]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n') 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout site.key -out site.csr -subj "/CN=www.instagram.com" 2>/dev/null
 openssl x509 -req -in site.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -sha256 -out site.pem \
-  -extfile <(printf 'subjectAltName=DNS:www.instagram.com,DNS:instagram.com\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n') 2>/dev/null
+  -extfile <(printf 'subjectAltName=DNS:www.instagram.com,DNS:instagram.com,DNS:www.tiktok.com\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n') 2>/dev/null
 xcrun simctl keychain "$UDID" add-root-cert ca.pem
 
-printf '127.0.0.1 www.instagram.com instagram.com\n::1 www.instagram.com instagram.com\n' | sudo tee -a /etc/hosts > /dev/null
+printf '127.0.0.1 www.instagram.com instagram.com www.tiktok.com\n::1 www.instagram.com instagram.com www.tiktok.com\n' | sudo tee -a /etc/hosts > /dev/null
 sudo dscacheutil -flushcache
 sudo killall -HUP mDNSResponder || true
 

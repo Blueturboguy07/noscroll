@@ -9,6 +9,9 @@
                              Its comments are a sheet too, and the address stays the same
        /reel/PPP/            the player of the public Reel page: nothing scrolls, the player follows the pointer
                              events until the browser takes the finger. A long caption in it scrolls
+       /friend/reel/SSS/     a Reel that a friend sent, with the name of its owner in the address: the same player.
+                             At the next Reel it puts the address of that one in the place of the old one. It stays
+                             on the screen for 0.6 s after a step back, until the page before is drawn (a guess)
      Taken from the public pages (Dec 2026): the <article> and the page that scrolls on /p/, the <video> with no
      <article> on /reel/, the sheet with role=dialog, the address of the comments. The comments themselves need an
      account, so their layout is a guess. -->
@@ -54,13 +57,16 @@ function openSheet() {
   document.body.append(sheet);
 }
 
-function moveWithTheFinger(player) {
+function moveWithTheFinger(player, moved) {
   let from = null;
   let reel = 1;
   player.addEventListener('pointerdown', (e) => { from = e.clientY; });
   player.addEventListener('pointercancel', () => { from = null; });
   player.addEventListener('pointerup', (e) => {
-    if (from !== null && from - e.clientY > 50) player.querySelector('h1').textContent = `Player at Reel ${++reel}`;
+    if (from !== null && from - e.clientY > 50) {
+      player.querySelector('h1').textContent = `Player at Reel ${++reel}`;
+      moved?.(reel);
+    }
     from = null;
   });
 }
@@ -79,14 +85,20 @@ function draw() {
     const lines = Array.from({ length: 16 }, (_, i) => `<p>Line ${i + 1}</p>`).join('');
     main.innerHTML = `<div class="swiper"><h1>Player at Reel 1</h1><video></video><div class="caption">${lines}<p>Last line</p></div></div>`;
     moveWithTheFinger(main.firstChild);
+  } else if (path === '/friend/reel/SSS/') {
+    main.innerHTML = '<div class="swiper sent"><h1>Player at Reel 1</h1><video></video></div>';
+    moveWithTheFinger(main.firstChild, (reel) => history.replaceState(history.state, '', `/reel/SSS${reel}/`));
+  } else if (path.startsWith('/reel/SSS')) {
+    // the player is there and stays
   } else if (/^\/reel\/[^/]+\/$/.test(path)) {
     main.innerHTML = `<div class="player">${[1, 2, 3].map((n) => `<div><p>Reel ${n}</p><video></video><button data-sheet>Reel comments</button></div>`).join('')}</div>`;
   } else {
     main.innerHTML = `<h1>Feed page</h1><button data-go="/p/AAA/comments/">Comments of AAA</button>
-      <button data-go="/reel/RRR/">Open reel</button><button data-go="/reel/PPP/">Open caption</button>${post('AAA')}${post('BBB')}`;
+      <button data-go="/reel/RRR/">Open reel</button><button data-go="/reel/PPP/">Open caption</button>
+      <button data-go="/friend/reel/SSS/">Open sent reel</button>${post('AAA')}${post('BBB')}`;
   }
 }
-addEventListener('popstate', draw);
+addEventListener('popstate', () => setTimeout(draw, document.querySelector('.sent') ? 600 : 0));
 addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (b?.dataset.go) go(b.dataset.go);

@@ -115,6 +115,14 @@ describe('The player gets no swipe to the next Reel', () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  it('the page before is no Reel: the rest of the swipe moves nothing', () => {
+    back.mockImplementation(() => history.replaceState({}, '', '/direct/t/123/')); // the chat is back at once
+    open('/reel/Cabc123/');
+    const got = heard('video', 200);
+    expect(got[0]).toBe('pointercancel');
+    expect(got.filter((type) => type === 'pointercancel')).toHaveLength(1);
+  });
+
   it('a tap with a little movement stays a tap', () => {
     open('/reel/Cabc123/');
     expect(heard('video', 496)).toEqual(['pointerup']);

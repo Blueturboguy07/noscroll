@@ -56,6 +56,19 @@ final class WebPageUITests: XCTestCase {
         XCTAssertTrue(sees("Feed page"), "a swipe on a Reel does not go back")
     }
 
+    /// Report: "Once you've received a reel you can just continue to scroll." The swipe went back, and the player went
+    /// to the next Reel at the same time.
+    func testASentReelDoesNotLeadToTheNextOne() {
+        openFromHome()
+        for swipe in 1...3 {
+            press("Open sent reel")
+            XCTAssertTrue(sees("Player at Reel 1"))
+            app.webViews.firstMatch.swipeUp(velocity: swipe == 1 ? .default : .fast)
+            save("sent-reel-\(swipe)")
+            XCTAssertTrue(sees("Feed page"), "a swipe on a sent Reel does not go back")
+        }
+    }
+
     /// The comments at their end keep the finger: the Reel behind them does not move.
     func testCommentsAtTheirEndDoNotMoveTheReel() {
         openFromHome()

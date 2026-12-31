@@ -42,8 +42,8 @@ let service: Service | null = null;
 let inert = false;
 let passwordField: Element | null = null;
 /** The one item that is open now, and the way back from it. */
-let open: { id: string | null; leave: () => void } | null = null;
-/** The Reels that came one after the other on the Reels tab. Block Reels is off then, so that tab may scroll. */
+let open: { id: string | null; tab: boolean; leave: () => void } | null = null;
+/** The addresses of the Reels that the Reels tab showed. Block Reels is off then. */
 const onReelsTab = new Set<string>();
 
 function matchesService(svc: Service): boolean {
@@ -140,6 +140,10 @@ function buildCss(): string {
       }
     } else if (s.kind === 'style') {
       chunks.push((s as StyleSurface).css);
+    } else if (s.kind === 'isolate') {
+      const r = s as IsolateSurface;
+      if (!r.hide || !matchesAny(withoutName(location.pathname), compile([...r.patterns, ...(r.tab ?? [])]))) continue;
+      for (const sel of r.hide) chunks.push(`${sel} { display: none !important; }`);
     }
   }
   return chunks.join('\n');
@@ -318,15 +322,15 @@ function handleRoute(path: string, replaced = false): void {
   // The player went on to the next item: then it puts the address of that item in the place of the old one. A
   // person who opens another post makes a new step in the history.
   const id = itemId(path);
-  if (replaced && open && id !== null && id !== open.id) {
+  if (replaced && open && !open.tab && id !== null && id !== open.id) {
     open.leave();
     return;
   }
   // Instagram opens the Reels tab at /reels/ and puts the address of each Reel in the place of the one before.
-  const isReels = /^\/reels\//.test(path);
-  if (isReels && id !== null && replaced && !open) onReelsTab.add(id);
-  const isTab = isReels && id !== null && onReelsTab.has(id);
   const item = withoutName(path);
+  const page = item.split('?')[0];
+  if (id !== null && replaced && (open ? open.tab : /^\/reels\//.test(page))) onReelsTab.add(page);
+  const isTab = onReelsTab.has(page);
 
   // 1. rewrites: an address changes to another address
   for (const [name, s] of Object.entries(service.surfaces)) {
@@ -372,23 +376,29 @@ function handleRoute(path: string, replaced = false): void {
   // 4. isolation: one item plays, nothing advances
   let isolate: IsolateSurface | null = null;
   let lockPage = false;
+  let tab = false;
   for (const [name, s] of Object.entries(service.surfaces)) {
-    if (s.kind !== 'isolate' || isTab || !isEnabled(name, s)) continue;
+    if (s.kind !== 'isolate' || !isEnabled(name, s)) continue;
     const r = s as IsolateSurface;
-    if (matchesAny(item, compile(r.patterns))) {
+    const isStart = matchesAny(path, compile(r.tab ?? []));
+    if (isStart || matchesAny(item, compile(r.patterns))) {
       isolate = r;
-      lockPage = isItem(item, compile(r.patterns));
+      tab = isStart || isTab;
+      lockPage = isStart || isItem(item, compile(r.patterns));
       break;
     }
   }
   if (isolate) {
     const target = isolate;
     const leave = () => {
+      // The person opened the tab, and there is no chat to go back to: the Reel stays.
+      if (tab) return;
       if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
       else history.back();
     };
-    open = { id, leave };
-    enableIsolation({ lockPage, leadsOn: target.leadsOn, onAdvance: leave });
+    open = { id, tab, leave };
+    // A page below a Reel of the tab, as its comments, scrolls.
+    enableIsolation({ lockPage, leadsOn: target.leadsOn, tab: tab && lockPage, onAdvance: leave });
   } else {
     open = null;
     disableIsolation();

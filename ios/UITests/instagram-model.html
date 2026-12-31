@@ -12,6 +12,8 @@
        /friend/reel/SSS/     a Reel that a friend sent, with the name of its owner in the address: the same player.
                              At the next Reel it puts the address of that one in the place of the old one. It stays
                              on the screen for 0.6 s after a step back, until the page before is drawn (a guess)
+       /reels/               the Reels tab: the same player. It puts the address of the Reel on the screen, /reels/TTT<n>/,
+                             in the place of its own. A tap turns its sound on or off
        /@friend/video/SSS    www.tiktok.com: a video that a friend sent. Other videos stand below it on the page, and
                              at its end another video starts in its place, with the same address
      Taken from the public pages (Dec 2026): the <article> and the page that scrolls on /p/, the <video> with no
@@ -64,9 +66,15 @@ function openSheet() {
 function moveWithTheFinger(player, moved) {
   let from = null;
   let reel = 1;
-  player.addEventListener('pointerdown', (e) => { from = e.clientY; });
-  player.addEventListener('pointercancel', () => { from = null; });
+  // As in the real player: a press that ends with no move is a tap, and a tap turns the sound on or off.
+  let isTap = false;
+  const sound = player.querySelector('.sound');
+  const tapEnds = () => { if (isTap && sound) sound.textContent = sound.textContent ? '' : 'Sound on'; isTap = false; };
+  player.addEventListener('pointerdown', (e) => { from = e.clientY; isTap = true; });
+  player.addEventListener('pointermove', (e) => { if (Math.abs(e.clientY - from) > 3) isTap = false; });
+  player.addEventListener('pointercancel', () => { from = null; tapEnds(); });
   player.addEventListener('pointerup', (e) => {
+    tapEnds();
     if (from !== null && from - e.clientY > 50) {
       player.querySelector('h1').textContent = `Player at Reel ${++reel}`;
       moved?.(reel);
@@ -88,7 +96,8 @@ function silence(seconds) {
 function sentVideo() {
   main.innerHTML = `<div class="tiktok"><h1>Video of a friend</h1><video autoplay playsinline></video><p id="again"></p>
     <article><p>Text of the video</p></article></div>
-    <h1>You may like</h1>${Array.from({ length: 40 }, (_, i) => `<p>Other video ${i + 1}</p>`).join('')}`;
+    <div data-e2e="recommend-list-tab-container"><h1>You may like</h1></div>
+    <div data-e2e="recommend-list">${Array.from({ length: 40 }, (_, i) => `<p>Other video ${i + 1}</p>`).join('')}</div>`;
   const video = main.querySelector('video');
   const next = () => { main.querySelector('h1').textContent = 'Another video plays'; };
   let at = 0;
@@ -120,6 +129,11 @@ function draw() {
   } else if (path === '/friend/reel/SSS/') {
     main.innerHTML = '<div class="swiper sent"><h1>Player at Reel 1</h1><video></video></div>';
     moveWithTheFinger(main.firstChild, (reel) => history.replaceState(history.state, '', `/reel/SSS${reel}/`));
+  } else if (path === '/reels/') {
+    const show = (reel) => history.replaceState(history.state, '', `/reels/TTT${reel}/`);
+    main.innerHTML = '<div class="swiper"><h1>Player at Reel 1</h1><video></video><p class="sound"></p></div>';
+    moveWithTheFinger(main.firstChild, show);
+    show(1);
   } else if (path.startsWith('/reel/SSS')) {
     // the player is there and stays
   } else if (/^\/reel\/[^/]+\/$/.test(path)) {
@@ -128,6 +142,7 @@ function draw() {
     main.innerHTML = `<h1>Feed page</h1><button data-go="/p/AAA/comments/">Comments of AAA</button>
       <button data-go="/reel/RRR/">Open reel</button><button data-go="/reel/PPP/">Open caption</button>
       <button data-go="/friend/reel/SSS/">Open sent reel</button>
+      <button data-go="/reels/">Open Reels tab</button>
       <button data-go="/@friend/video/SSS">Open sent video</button>${post('AAA')}${post('BBB')}`;
   }
 }

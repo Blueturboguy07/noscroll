@@ -7,7 +7,9 @@ no analytics.
 
 NoScroll removes Reels, Shorts, Explore and algorithmically suggested content — and keeps the
 parts you actually opened the app for: messages, the people you follow, and posting. When a
-friend sends you a reel you can watch *that* video. You just can't scroll to the next one.
+friend sends you a reel you can watch *that* video. You just can't scroll to the next one. If you
+turn "Block Reels" off, the Reels tab plays one Reel and stays on it, until you also turn "One video
+at a time" off.
 
 **A post keeps its links.** A link to a Reel, a music label or a place name is not cut out of a post,
 and a post does not disappear because of what it links to. Opening such a link meets the same rules as

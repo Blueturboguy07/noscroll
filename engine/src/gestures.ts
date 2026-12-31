@@ -7,13 +7,17 @@
  *
  * Every advance path must be made inert, not just vertical touch:
  *   - touch swipe          - wheel / trackpad
- *   - arrow keys, space, PageDown/PageUp, j/k
+ *   - arrow keys, space, PageDown/PageUp, End/Home, j/k
  *   - CSS scroll-snap paging
  *   - autoplay-next timers and <link rel=prefetch> of the next item
  *
  * On an advance attempt we REDIRECT BACK to the thread rather than silently
  * eating the gesture. A dead gesture reads as a broken app; a redirect reads as
  * intentional.
+ *
+ * The Reels tab is not like that. The person opened it, and there is no thread to go
+ * back to: a step back at the first swipe throws the person out of the tab. So the Reel
+ * stays where it is.
  *
  * A gesture that stays with the item is no advance attempt: its comments scroll,
  * a long post scrolls, and a person can type a comment. See judge().
@@ -25,6 +29,8 @@ export interface IsolateOptions {
   lockPage?: boolean;
   /** The page of the item leads on to other items by itself: IsolateSurface.leadsOn. */
   leadsOn?: boolean;
+  /** The Reels tab: IsolateSurface.tab. It leads on too. */
+  tab?: boolean;
   /** px of movement before a touch counts as an advance attempt */
   threshold?: number;
 }
@@ -34,13 +40,15 @@ const ADVANCE_KEYS = new Set([
   'ArrowUp',
   'PageDown',
   'PageUp',
+  'End',
+  'Home',
   ' ',
   'Spacebar',
   'j',
   'k',
 ]);
 
-const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'k']);
+const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home', 'k']);
 
 /** A sheet over the item: its comments, the share list, a menu. */
 const SHEET = "[role='dialog'], [aria-modal='true']";
@@ -49,6 +57,8 @@ const TEXT_FIELD = "input, textarea, select, [role='textbox'], [contenteditable]
 let teardown: Array<() => void> = [];
 let active = false;
 let leadsOn = false;
+let tab = false;
+let advance: () => void = () => {};
 let lock: HTMLStyleElement | null = null;
 
 function stop(e: Event): void {
@@ -64,7 +74,7 @@ const isShown = (el: Element | null): boolean => el?.checkVisibility?.() ?? true
 
 /** An area that scrolls and holds no more than one post has no next item. A video outside a post is a player of Reels. */
 function hasNoNext(area: Element): boolean {
-  if (leadsOn && area === document.documentElement) return false;
+  if ((leadsOn || tab) && area === document.documentElement) return false;
   return (
     [...area.querySelectorAll('article')].filter(isShown).length < 2 &&
     [...area.querySelectorAll('video')].every((v) => v.closest('article') || !isShown(v.parentElement))
@@ -134,6 +144,8 @@ export function enableIsolation(opts: IsolateOptions): void {
   };
   setLock();
   leadsOn = opts.leadsOn === true;
+  tab = opts.tab === true;
+  advance = opts.onAdvance;
   if (active) return;
   active = true;
   const threshold = opts.threshold ?? 24;
@@ -143,6 +155,7 @@ export function enableIsolation(opts: IsolateOptions): void {
   let contained = false;
   let over = false;
   let letGo = false;
+  let nudge: PointerEvent | null = null;
 
   const fire = () => {
     if (fired) return;
@@ -151,7 +164,7 @@ export function enableIsolation(opts: IsolateOptions): void {
     setTimeout(() => {
       fired = false;
     }, 800);
-    opts.onAdvance();
+    advance();
   };
 
   const targetOf = (e: Event): Element | null => (e.target instanceof Element ? e.target : null);
@@ -195,15 +208,22 @@ export function enableIsolation(opts: IsolateOptions): void {
   // The pointercancel comes with the attempt, not when the finger goes up: the step back ends the isolation, and
   // the player can still be on the screen then. A finger to the side stays with the player: the bar of the video.
   const onPointerMove = (e: PointerEvent) => {
+    if (e === nudge) return;
     const moved = Math.abs(e.clientY - startY);
     if (e.pointerType !== 'touch' || moved <= Math.abs(e.clientX - startX)) return;
     if (judge(targetOf(e), e.clientY < startY) !== 'advance') return;
     e.stopPropagation();
     if (moved > threshold) cancel(e);
   };
+  // The player takes a press that ends with no move for a tap, and then each swipe turned the sound on or off. So it
+  // hears a short move first, much too short for the next item.
   const cancel = (e: PointerEvent) => {
-    if (!over) e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
+    if (over) return;
     over = true;
+    nudge = new PointerEvent('pointermove', e);
+    Object.defineProperty(nudge, 'clientY', { value: startY + (e.clientY < startY ? -10 : 10) });
+    e.target?.dispatchEvent(nudge);
+    e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
   };
   // A quick swipe can end before the browser takes the gesture: then no pointercancel comes, and the player gets a
   // pointerup with the whole swipe. It belonged to the comments or the caption, so the player gets the pointercancel.
@@ -239,7 +259,7 @@ export function enableIsolation(opts: IsolateOptions): void {
   // At the end of the item the player starts the next one in its place, and the address stays the same. A video that
   // starts again has no end. The player can take the mark off again, so it comes back while the video plays.
   const onTimeUpdate = (e: Event) => {
-    if (leadsOn && e.target instanceof HTMLMediaElement) e.target.loop = true;
+    if ((leadsOn || tab) && e.target instanceof HTMLMediaElement) e.target.loop = true;
   };
 
   add('touchstart', onTouchStart);
@@ -289,5 +309,6 @@ export function disableIsolation(): void {
   }
   teardown = [];
   leadsOn = false;
+  tab = false;
   lock = null;
 }

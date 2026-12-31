@@ -116,6 +116,13 @@ export interface IsolateSurface extends SurfaceBase {
    * item the next one starts in its place. Also true when the item is a photo, with no video on the page.
    */
   leadsOn?: boolean;
+  /**
+   * Addresses of a feed that shows one item after the other and puts the address of each one in the place of its own:
+   * the Reels tab. Its first item plays, and a gesture to the next one does nothing. onAdvance does not count there.
+   */
+  tab?: string[];
+  /** Hidden while one item is open: what leads on to the other items, as a list of them or a button "next". */
+  hide?: string[];
   /** Where to send the user when they try to advance. */
   onAdvance: 'back' | 'redirect';
   redirect?: string;

@@ -103,6 +103,37 @@ describe.each([
   });
 });
 
+// The rows "You may like" began on the first screen, below the player: a swipe did not reach the rest, but a tap did.
+describe('The videos below', () => {
+  const LISTS = `<div data-e2e='recommend-list-tab-container'>You may like</div>
+    <ul data-e2e='recommend-list'><li><a href='/@other/video/7999'>other</a></li></ul>
+    <div data-e2e='bottom-banner'>Watch on TikTok</div>`;
+  const shown = (path: string, settings = {}): string[] => {
+    open(path, VIDEO + LISTS, settings);
+    return [...document.querySelectorAll('[data-e2e], video, #text')]
+      .filter((e) => getComputedStyle(e).display !== 'none')
+      .map((e) => e.getAttribute('data-e2e') ?? e.localName);
+  };
+  const ALL = ['video', 'p', 'recommend-list-tab-container', 'recommend-list', 'bottom-banner'];
+
+  it.each(['/@friend.name/video/7106594312292453675', '/@/video/7106594312292453675?_r=1', '/@friend.name/photo/7106594312292453675'])(
+    'are hidden at %s, and the video and its text stay',
+    (path) => {
+      expect(shown(path)).toEqual(['video', 'p']);
+    },
+  );
+
+  it('are hidden no more on the page after it', () => {
+    expect(shown('/@friend.name/video/7106594312292453675')).toEqual(['video', 'p']);
+    history.pushState({}, '', '/@friend.name');
+    expect(getComputedStyle(document.querySelector("[data-e2e='recommend-list']")!).display).not.toBe('none');
+  });
+
+  it('stay when the switch "One video at a time" is off', () => {
+    expect(shown('/@friend.name/video/7106594312292453675', { 'tiktok.isolated-player': false })).toEqual(ALL);
+  });
+});
+
 describe('The end of the video', () => {
   /** True when the browser starts it again at its end: then the player hears no end, and starts no other video. */
   const startsAgain = (selector: string): boolean => {

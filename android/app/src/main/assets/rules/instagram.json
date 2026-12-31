@@ -186,6 +186,9 @@
             "^/p/[^/]+",
             "^/(?:tv|feature|video)/[^/]+"
           ],
+          "tab": [
+            "^/reels/?(?:\\?|$)"
+          ],
           "onAdvance": "back",
           "defaultEnabled": true
         }
@@ -196,5 +199,5 @@
       ]
     }
   },
-  "signature": "67O1EbPMSw5FlGdUFmTbyTjUgkwRbF3puO87C0X8lfcSvm4JHH/xUpMQlrl4mHCZK6HUKLKJZLps87pEby9dDA=="
+  "signature": "kv96CwaGjkXK0y+svZWjFODcCP86uFONodawd8K1fn5LDuJQHiHRC8IFkO0Wu/QgDILJ8wMzOL4Uomi+fdFHDQ=="
 }

@@ -228,6 +228,7 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     ['the wheel', () => wheel(100)],
     ['the arrow key', () => key('ArrowDown')],
     ['the space bar', () => key(' ')],
+    ['the End key', () => key('End')], // on an iPad the tab is a list that scrolls, and this went to its end
   ];
 
   it.each(GESTURES)('%s stays on the first Reel, each time, and does not leave the tab', (_name, gesture) => {

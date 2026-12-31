@@ -7,7 +7,7 @@
  *
  * Every advance path must be made inert, not just vertical touch:
  *   - touch swipe          - wheel / trackpad
- *   - arrow keys, space, PageDown/PageUp, j/k
+ *   - arrow keys, space, PageDown/PageUp, End/Home, j/k
  *   - CSS scroll-snap paging
  *   - autoplay-next timers and <link rel=prefetch> of the next item
  *
@@ -40,13 +40,15 @@ const ADVANCE_KEYS = new Set([
   'ArrowUp',
   'PageDown',
   'PageUp',
+  'End',
+  'Home',
   ' ',
   'Spacebar',
   'j',
   'k',
 ]);
 
-const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'k']);
+const UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home', 'k']);
 
 /** A sheet over the item: its comments, the share list, a menu. */
 const SHEET = "[role='dialog'], [aria-modal='true']";

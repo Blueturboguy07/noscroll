@@ -13,7 +13,7 @@
                              At the next Reel it puts the address of that one in the place of the old one. It stays
                              on the screen for 0.6 s after a step back, until the page before is drawn (a guess)
        /reels/               the Reels tab: the same player. It puts the address of the Reel on the screen, /reels/TTT<n>/,
-                             in the place of its own
+                             in the place of its own. A tap turns its sound on or off
        /@friend/video/SSS    www.tiktok.com: a video that a friend sent. Other videos stand below it on the page, and
                              at its end another video starts in its place, with the same address
      Taken from the public pages (Dec 2026): the <article> and the page that scrolls on /p/, the <video> with no
@@ -66,9 +66,15 @@ function openSheet() {
 function moveWithTheFinger(player, moved) {
   let from = null;
   let reel = 1;
-  player.addEventListener('pointerdown', (e) => { from = e.clientY; });
-  player.addEventListener('pointercancel', () => { from = null; });
+  // As in the real player: a press that ends with no move is a tap, and a tap turns the sound on or off.
+  let isTap = false;
+  const sound = player.querySelector('.sound');
+  const tapEnds = () => { if (isTap && sound) sound.textContent = sound.textContent ? '' : 'Sound on'; isTap = false; };
+  player.addEventListener('pointerdown', (e) => { from = e.clientY; isTap = true; });
+  player.addEventListener('pointermove', (e) => { if (Math.abs(e.clientY - from) > 3) isTap = false; });
+  player.addEventListener('pointercancel', () => { from = null; tapEnds(); });
   player.addEventListener('pointerup', (e) => {
+    tapEnds();
     if (from !== null && from - e.clientY > 50) {
       player.querySelector('h1').textContent = `Player at Reel ${++reel}`;
       moved?.(reel);
@@ -125,7 +131,7 @@ function draw() {
     moveWithTheFinger(main.firstChild, (reel) => history.replaceState(history.state, '', `/reel/SSS${reel}/`));
   } else if (path === '/reels/') {
     const show = (reel) => history.replaceState(history.state, '', `/reels/TTT${reel}/`);
-    main.innerHTML = '<div class="swiper"><h1>Player at Reel 1</h1><video></video></div>';
+    main.innerHTML = '<div class="swiper"><h1>Player at Reel 1</h1><video></video><p class="sound"></p></div>';
     moveWithTheFinger(main.firstChild, show);
     show(1);
   } else if (path.startsWith('/reel/SSS')) {

@@ -89,7 +89,10 @@ final class WebPageUITests: XCTestCase {
             sleep(2)
             save("reels-tab-\(swipe)")
             XCTAssertTrue(app.webViews.staticTexts["Player at Reel 1"].firstMatch.exists, "a swipe does not stay on the first Reel")
+            XCTAssertFalse(app.webViews.staticTexts["Sound on"].firstMatch.exists, "a swipe turns the sound on")
         }
+        app.webViews.staticTexts["Player at Reel 1"].firstMatch.tap()
+        XCTAssertTrue(sees("Sound on"), "a tap does not turn the sound on")
 
         done.tap()
         setInstagram(["One video at a time": false])

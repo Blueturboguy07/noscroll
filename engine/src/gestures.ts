@@ -155,6 +155,7 @@ export function enableIsolation(opts: IsolateOptions): void {
   let contained = false;
   let over = false;
   let letGo = false;
+  let nudge: PointerEvent | null = null;
 
   const fire = () => {
     if (fired) return;
@@ -207,15 +208,22 @@ export function enableIsolation(opts: IsolateOptions): void {
   // The pointercancel comes with the attempt, not when the finger goes up: the step back ends the isolation, and
   // the player can still be on the screen then. A finger to the side stays with the player: the bar of the video.
   const onPointerMove = (e: PointerEvent) => {
+    if (e === nudge) return;
     const moved = Math.abs(e.clientY - startY);
     if (e.pointerType !== 'touch' || moved <= Math.abs(e.clientX - startX)) return;
     if (judge(targetOf(e), e.clientY < startY) !== 'advance') return;
     e.stopPropagation();
     if (moved > threshold) cancel(e);
   };
+  // The player takes a press that ends with no move for a tap, and then each swipe turned the sound on or off. So it
+  // hears a short move first, much too short for the next item.
   const cancel = (e: PointerEvent) => {
-    if (!over) e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
+    if (over) return;
     over = true;
+    nudge = new PointerEvent('pointermove', e);
+    Object.defineProperty(nudge, 'clientY', { value: startY + (e.clientY < startY ? -10 : 10) });
+    e.target?.dispatchEvent(nudge);
+    e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
   };
   // A quick swipe can end before the browser takes the gesture: then no pointercancel comes, and the player gets a
   // pointerup with the whole swipe. It belonged to the comments or the caption, so the player gets the pointercancel.

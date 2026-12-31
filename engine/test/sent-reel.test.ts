@@ -109,17 +109,26 @@ describe('The player gets no swipe to the next Reel', () => {
     return got;
   }
 
-  it.each([['up', 200], ['down', 800]])('a swipe %s: the player hears only that it is over', (_name, end) => {
+  it.each([['up', 200], ['down', 800]])('a swipe %s: the player hears a short move, and that it is over', (_name, end) => {
     open('/reel/Cabc123/');
-    expect(heard('video', end)).toEqual(['pointercancel']);
+    expect(heard('video', end)).toEqual(['pointermove', 'pointercancel']);
     expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  // The player takes a press that ends with no move for a tap: each swipe on the Reels tab turned the sound on or off.
+  it.each([['up', 200, 490], ['down', 800, 510]])('a swipe %s is no tap, and the move is too short for the next Reel', (_name, end, y) => {
+    open('/reel/Cabc123/');
+    const moves: number[] = [];
+    document.querySelector('main')!.addEventListener('pointermove', (e) => moves.push((e as PointerEvent).clientY));
+    heard('video', end);
+    expect(moves).toEqual([y]);
   });
 
   it('the page before is no Reel: the rest of the swipe moves nothing', () => {
     back.mockImplementation(() => history.replaceState({}, '', '/direct/t/123/')); // the chat is back at once
     open('/reel/Cabc123/');
     const got = heard('video', 200);
-    expect(got[0]).toBe('pointercancel');
+    expect(got.slice(0, 2)).toEqual(['pointermove', 'pointercancel']);
     expect(got.filter((type) => type === 'pointercancel')).toHaveLength(1);
   });
 
@@ -200,7 +209,7 @@ describe('The other addresses of one video', () => {
     expect(swipes('/reels/audio/123/', REELS_ON)).toBe(1); // a list of Reels with one sound is no Reel
   });
 
-it('a list of Reels with one sound scrolls, also when its address changes', () => {
+  it('a list of Reels with one sound scrolls, also when its address changes', () => {
     open('/reels/audio/123/', '<main><p>one sound</p></main>', REELS_ON);
     history.replaceState(history.state, '', '/reels/audio/123/?hl=en');
     expect(swipe('main')).toBe(true);
@@ -263,7 +272,7 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     expect(arrows()).toBe(true);
   });
 
-  it('the player hears only that the swipe is over', () => {
+  it('the player hears a short move, and that the swipe is over', () => {
     openTab();
     const got: string[] = [];
     for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
@@ -274,7 +283,7 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     swipe('video', 500, 495);
     for (const y of [400, 200]) pointer('pointermove', y);
     pointer('pointerup', 200);
-    expect(got).toEqual(['pointercancel']);
+    expect(got).toEqual(['pointermove', 'pointercancel']);
   });
 
   it('at its end the Reel starts again', () => {

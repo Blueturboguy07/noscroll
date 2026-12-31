@@ -22,8 +22,9 @@ function allSelectors(): Array<{ id: string; selector: string }> {
   for (const [file, bundle] of bundles) {
     for (const [svc, service] of Object.entries(bundle.services)) {
       for (const [name, surface] of Object.entries(service.surfaces)) {
-        if (surface.kind !== 'dom-remove') continue;
-        for (const selector of surface.selectors) {
+        const selectors =
+          surface.kind === 'dom-remove' ? surface.selectors : surface.kind === 'isolate' ? (surface.hide ?? []) : [];
+        for (const selector of selectors) {
           out.push({ id: `${file}:${svc}.${name}`, selector });
         }
       }

@@ -15,6 +15,10 @@
  * eating the gesture. A dead gesture reads as a broken app; a redirect reads as
  * intentional.
  *
+ * The Reels tab is not like that. The person opened it, and there is no thread to go
+ * back to: a step back at the first swipe throws the person out of the tab. So the Reel
+ * stays where it is.
+ *
  * A gesture that stays with the item is no advance attempt: its comments scroll,
  * a long post scrolls, and a person can type a comment. See judge().
  */
@@ -25,6 +29,8 @@ export interface IsolateOptions {
   lockPage?: boolean;
   /** The page of the item leads on to other items by itself: IsolateSurface.leadsOn. */
   leadsOn?: boolean;
+  /** The Reels tab: IsolateSurface.tab. It leads on too. */
+  tab?: boolean;
   /** px of movement before a touch counts as an advance attempt */
   threshold?: number;
 }
@@ -49,6 +55,8 @@ const TEXT_FIELD = "input, textarea, select, [role='textbox'], [contenteditable]
 let teardown: Array<() => void> = [];
 let active = false;
 let leadsOn = false;
+let tab = false;
+let advance: () => void = () => {};
 let lock: HTMLStyleElement | null = null;
 
 function stop(e: Event): void {
@@ -64,7 +72,7 @@ const isShown = (el: Element | null): boolean => el?.checkVisibility?.() ?? true
 
 /** An area that scrolls and holds no more than one post has no next item. A video outside a post is a player of Reels. */
 function hasNoNext(area: Element): boolean {
-  if (leadsOn && area === document.documentElement) return false;
+  if ((leadsOn || tab) && area === document.documentElement) return false;
   return (
     [...area.querySelectorAll('article')].filter(isShown).length < 2 &&
     [...area.querySelectorAll('video')].every((v) => v.closest('article') || !isShown(v.parentElement))
@@ -134,6 +142,8 @@ export function enableIsolation(opts: IsolateOptions): void {
   };
   setLock();
   leadsOn = opts.leadsOn === true;
+  tab = opts.tab === true;
+  advance = opts.onAdvance;
   if (active) return;
   active = true;
   const threshold = opts.threshold ?? 24;
@@ -151,7 +161,7 @@ export function enableIsolation(opts: IsolateOptions): void {
     setTimeout(() => {
       fired = false;
     }, 800);
-    opts.onAdvance();
+    advance();
   };
 
   const targetOf = (e: Event): Element | null => (e.target instanceof Element ? e.target : null);
@@ -239,7 +249,7 @@ export function enableIsolation(opts: IsolateOptions): void {
   // At the end of the item the player starts the next one in its place, and the address stays the same. A video that
   // starts again has no end. The player can take the mark off again, so it comes back while the video plays.
   const onTimeUpdate = (e: Event) => {
-    if (leadsOn && e.target instanceof HTMLMediaElement) e.target.loop = true;
+    if ((leadsOn || tab) && e.target instanceof HTMLMediaElement) e.target.loop = true;
   };
 
   add('touchstart', onTouchStart);
@@ -289,5 +299,6 @@ export function disableIsolation(): void {
   }
   teardown = [];
   leadsOn = false;
+  tab = false;
   lock = null;
 }

@@ -74,6 +74,11 @@
             "^/@[^/]*/(?:video|photo)/[^/?]+"
           ],
           "leadsOn": true,
+          "hide": [
+            "[data-e2e='recommend-list-tab-container']",
+            "[data-e2e='recommend-list']",
+            "[data-e2e='bottom-banner']"
+          ],
           "onAdvance": "back",
           "defaultEnabled": true
         },

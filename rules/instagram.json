@@ -186,6 +186,9 @@
             "^/p/[^/]+",
             "^/(?:tv|feature|video)/[^/]+"
           ],
+          "tab": [
+            "^/reels/?(?:\\?|$)"
+          ],
           "onAdvance": "back",
           "defaultEnabled": true
         }

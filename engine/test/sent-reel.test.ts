@@ -200,17 +200,118 @@ describe('The other addresses of one video', () => {
     expect(swipes('/reels/audio/123/', REELS_ON)).toBe(1); // a list of Reels with one sound is no Reel
   });
 
-  // Instagram opens the tab at /reels/ and then puts the address of the Reel on the screen in its place.
-  it('the Reels tab still scrolls for a person who switched Block Reels off', () => {
-    open('/reels/', PLAYER, REELS_ON);
+it('a list of Reels with one sound scrolls, also when its address changes', () => {
+    open('/reels/audio/123/', '<main><p>one sound</p></main>', REELS_ON);
+    history.replaceState(history.state, '', '/reels/audio/123/?hl=en');
+    expect(swipe('main')).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+  });
+});
+
+// Instagram opens the tab at /reels/ and then puts the address of the Reel on the screen in its place.
+describe('The Reels tab, for a person who switched Block Reels off', () => {
+  const REELS_ON = { 'instagram.reels-route': false, 'instagram.reels-tab': false };
+
+  /** The tab with its first Reel. */
+  function openTab(settings = {}): void {
+    open('/reels/', PLAYER, { ...REELS_ON, ...settings });
+    history.replaceState(history.state, '', '/reels/Cone111/');
+  }
+
+  const wheel = (deltaY: number) => fire('video', new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
+  const key = (name: string) => fire('video', new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+  const GESTURES: Array<[string, () => boolean]> = [
+    ['a swipe up', () => swipe('video')],
+    ['a quick flick', () => swipe('video', 500, 200)],
+    ['a swipe down', () => swipe('video', 200, 500)],
+    ['a swipe on the name', () => swipe('#name')],
+    ['the wheel', () => wheel(100)],
+    ['the arrow key', () => key('ArrowDown')],
+    ['the space bar', () => key(' ')],
+  ];
+
+  it.each(GESTURES)('%s stays on the first Reel, each time, and does not leave the tab', (_name, gesture) => {
+    openTab();
+    for (let i = 0; i < 3; i++) expect(gesture()).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it.each(['/reels/', '/reels', '/reels/?next=x'])('the same at %s, before the address of the first Reel comes', (path) => {
+    open(path, PLAYER, REELS_ON);
+    expect(swipe('video')).toBe(false);
+    document.body.innerHTML = '<main><p id="wait">no Reel yet</p></main>';
+    expect(swipe('#wait')).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('the player hears only that the swipe is over', () => {
+    openTab();
+    const got: string[] = [];
+    for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
+      document.querySelector('main')!.addEventListener(type, () => got.push(type));
+    }
+    const pointer = (type: string, clientY: number) =>
+      fire('video', new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', clientX: 100, clientY }));
+    swipe('video', 500, 495);
+    for (const y of [400, 200]) pointer('pointermove', y);
+    pointer('pointerup', 200);
+    expect(got).toEqual(['pointercancel']);
+  });
+
+  it('at its end the Reel starts again', () => {
+    openTab();
+    document.querySelector('video')!.dispatchEvent(new Event('timeupdate')); // it plays
+    expect(document.querySelector('video')!.loop).toBe(true);
+  });
+
+  it('an address that changes with no gesture does not leave the tab, and the next swipe stays too', () => {
+    openTab();
+    history.replaceState(history.state, '', '/reels/Ctwo222/');
+    expect(swipe('video')).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('its comments scroll, and a tap reaches the page', () => {
+    openTab();
+    document.querySelector('main')!.insertAdjacentHTML('beforeend', COMMENTS);
+    Object.defineProperties(document.getElementById('list')!, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
+    expect(swipe('#comment')).toBe(true);
+    expect(fire('#name', new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(true);
+  });
+
+  it('the way back to the tab, from a profile that was opened there', () => {
+    openTab();
+    history.pushState({}, '', '/friend.name/');
+    history.pushState({}, '', '/reels/Cone111/');
+    expect(swipe('video')).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('the same Reel, sent in a chat, goes back', () => {
+    openTab();
+    history.pushState({}, '', '/direct/t/123/');
+    history.pushState({}, '', '/reel/Cone111/');
+    swipe('video');
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Reel in a chat still goes back, also right after the tab, and the tab stays right after that Reel', () => {
+    openTab();
+    history.pushState({}, '', '/reel/Csent11/');
+    swipe('video');
+    expect(back).toHaveBeenCalledTimes(1);
+    history.pushState({}, '', '/reels/');
+    history.replaceState({}, '', '/reels/Cnew333/');
+    swipe('video');
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('it scrolls as before when "One video at a time" is off', () => {
+    openTab({ 'instagram.isolated-player': false });
     for (const id of ['Cone111', 'Ctwo222', 'Cthree3']) {
       history.replaceState(history.state, '', `/reels/${id}/`);
-      expect(swipe('video')).toBe(true);
+      for (const [, gesture] of GESTURES) expect(gesture()).toBe(true);
     }
-    // The way back to the tab, from a profile that was opened there.
-    history.pushState({}, '', '/friend.name/');
-    history.pushState({}, '', '/reels/Cthree3/');
-    expect(swipe('video')).toBe(true);
     expect(back).not.toHaveBeenCalled();
   });
 });

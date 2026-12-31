@@ -142,7 +142,7 @@ function buildCss(): string {
       chunks.push((s as StyleSurface).css);
     } else if (s.kind === 'isolate') {
       const r = s as IsolateSurface;
-      if (!r.hide || !matchesAny(withoutName(location.pathname), compile(r.patterns))) continue;
+      if (!r.hide || !matchesAny(withoutName(location.pathname), compile([...r.patterns, ...(r.tab ?? [])]))) continue;
       for (const sel of r.hide) chunks.push(`${sel} { display: none !important; }`);
     }
   }

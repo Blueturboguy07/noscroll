@@ -245,6 +245,24 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  // On an iPad, Instagram shows two arrows beside the Reel: the one before and the next one.
+  it('the arrows to the other Reels are hidden, and they come back with the switch off', () => {
+    const arrows = () => {
+      document.querySelector('main')!.insertAdjacentHTML('beforeend', "<div role='toolbar'><button>next</button></div>");
+      return getComputedStyle(document.querySelector("[role='toolbar']")!).display !== 'none';
+    };
+    open('/reels/', PLAYER, REELS_ON);
+    expect(arrows()).toBe(false);
+    openTab();
+    expect(arrows()).toBe(false);
+    open('/reels/Csent11/', PLAYER, REELS_ON);
+    expect(arrows()).toBe(false);
+    openTab({ 'instagram.isolated-player': false });
+    expect(arrows()).toBe(true);
+    open('/friend.name/', PLAYER, REELS_ON);
+    expect(arrows()).toBe(true);
+  });
+
   it('the player hears only that the swipe is over', () => {
     openTab();
     const got: string[] = [];

@@ -121,7 +121,7 @@ export interface IsolateSurface extends SurfaceBase {
    * the Reels tab. Its first item plays, and a gesture to the next one does nothing. onAdvance does not count there.
    */
   tab?: string[];
-  /** Hidden while one item is open: the other items on its page. */
+  /** Hidden while one item is open: what leads on to the other items, as a list of them or a button "next". */
   hide?: string[];
   /** Where to send the user when they try to advance. */
   onAdvance: 'back' | 'redirect';

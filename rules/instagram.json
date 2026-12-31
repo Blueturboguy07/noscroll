@@ -189,6 +189,9 @@
           "tab": [
             "^/reels/?(?:\\?|$)"
           ],
+          "hide": [
+            "main > [role='toolbar']"
+          ],
           "onAdvance": "back",
           "defaultEnabled": true
         }

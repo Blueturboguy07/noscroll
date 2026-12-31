@@ -136,6 +136,7 @@ export function enableIsolation(opts: IsolateOptions): void {
   let startY = 0;
   let fired = false;
   let contained = false;
+  let over = false;
   let letGo = false;
 
   const fire = () => {
@@ -162,6 +163,7 @@ export function enableIsolation(opts: IsolateOptions): void {
     startY = e.touches[0]?.clientY ?? 0;
     fired = false;
     letGo = false;
+    over = false;
     contained = contain(targetOf(e));
   };
   const onTouchMove = (e: TouchEvent) => {
@@ -181,13 +183,29 @@ export function enableIsolation(opts: IsolateOptions): void {
       stop(e);
     }
   };
+  // The player of Instagram follows the pointer events, and they come also when the touch is stopped. So it gets no
+  // move to the next item: with it the player went on while the page went back, and the person saw the next Reel.
+  // The pointercancel comes with the attempt, not when the finger goes up: the step back ends the isolation, and
+  // the player can still be on the screen then. A finger to the side stays with the player: the bar of the video.
+  const onPointerMove = (e: PointerEvent) => {
+    const moved = Math.abs(e.clientY - startY);
+    if (e.pointerType !== 'touch' || moved <= Math.abs(e.clientX - startX)) return;
+    if (judge(targetOf(e), e.clientY < startY) !== 'advance') return;
+    e.stopPropagation();
+    if (moved > threshold) cancel(e);
+  };
+  const cancel = (e: PointerEvent) => {
+    if (!over) e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
+    over = true;
+  };
   // A quick swipe can end before the browser takes the gesture: then no pointercancel comes, and the player gets a
   // pointerup with the whole swipe. It belonged to the comments or the caption, so the player gets the pointercancel.
   const onPointerUp = (e: PointerEvent) => {
     const moved = Math.abs(e.clientY - startY);
+    if (over) return e.stopPropagation();
     if (!contained || e.pointerType !== 'touch' || moved <= Math.max(threshold, Math.abs(e.clientX - startX))) return;
     stop(e);
-    e.target?.dispatchEvent(new PointerEvent('pointercancel', e));
+    cancel(e);
   };
   const onWheel = (e: WheelEvent) => {
     if (stays(e, e.deltaY > 0, e.deltaY !== 0)) return;
@@ -213,6 +231,7 @@ export function enableIsolation(opts: IsolateOptions): void {
 
   add('touchstart', onTouchStart);
   add('touchmove', onTouchMove);
+  add('pointermove', onPointerMove);
   add('pointerup', onPointerUp);
   add('wheel', onWheel);
   add('keydown', onKey);

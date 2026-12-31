@@ -384,7 +384,7 @@ function handleRoute(path: string, replaced = false): void {
     if (isStart || matchesAny(item, compile(r.patterns))) {
       isolate = r;
       tab = isStart || isTab;
-      lockPage = tab || isItem(item, compile(r.patterns));
+      lockPage = isStart || isItem(item, compile(r.patterns));
       break;
     }
   }
@@ -397,7 +397,8 @@ function handleRoute(path: string, replaced = false): void {
       else history.back();
     };
     open = { id, tab, leave };
-    enableIsolation({ lockPage, leadsOn: target.leadsOn, tab, onAdvance: leave });
+    // A page below a Reel of the tab, as its comments, scrolls.
+    enableIsolation({ lockPage, leadsOn: target.leadsOn, tab: tab && lockPage, onAdvance: leave });
   } else {
     open = null;
     disableIsolation();

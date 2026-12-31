@@ -307,6 +307,18 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     expect(fire('#name', new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(true);
   });
 
+  it('a page of comments at an address of its own scrolls, and does not leave the tab', () => {
+    openTab();
+    document.body.innerHTML = "<main><p id='comment'>a comment</p></main>";
+    history.replaceState(history.state, '', '/reels/Cone111/comments/');
+    expect(swipe('#comment')).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+    document.body.innerHTML = PLAYER;
+    history.replaceState(history.state, '', '/reels/Cone111/');
+    expect(swipe('video')).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+  });
+
   it('the way back to the tab, from a profile that was opened there', () => {
     openTab();
     history.pushState({}, '', '/friend.name/');

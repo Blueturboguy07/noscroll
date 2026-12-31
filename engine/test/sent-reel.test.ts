@@ -174,3 +174,43 @@ describe('The address says that the player went on', () => {
     expect(leave).not.toHaveBeenCalled();
   });
 });
+
+describe('The other addresses of one video', () => {
+  const swipes = (path: string, settings = {}): number => {
+    open(path, PLAYER, settings);
+    swipe('video');
+    return back.mock.calls.length;
+  };
+
+  it.each(['/tv/Cabc123/', '/friend.name/tv/Cabc123/', '/feature/Cabc123/', '/video/Cabc123/'])(
+    '%s: a swipe goes back to the chat, and so does the next video',
+    (path) => {
+      expect(swipes(path)).toBe(1);
+      history.replaceState(history.state, '', path.replace('Cabc123', 'Cnext99'));
+      expect(back).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  // Block Reels sends /reels/ and all below it to the home page, so this counts when that switch is off.
+  const REELS_ON = { 'instagram.reels-route': false, 'instagram.reels-tab': false };
+
+  it('/reels/<id>/ with Block Reels off: a swipe goes back to the chat', () => {
+    expect(swipes('/reels/Cabc123/', REELS_ON)).toBe(1);
+    expect(swipes('/reels/Cabc123/', { ...REELS_ON, 'instagram.isolated-player': false })).toBe(1); // no second one
+    expect(swipes('/reels/audio/123/', REELS_ON)).toBe(1); // a list of Reels with one sound is no Reel
+  });
+
+  // Instagram opens the tab at /reels/ and then puts the address of the Reel on the screen in its place.
+  it('the Reels tab still scrolls for a person who switched Block Reels off', () => {
+    open('/reels/', PLAYER, REELS_ON);
+    for (const id of ['Cone111', 'Ctwo222', 'Cthree3']) {
+      history.replaceState(history.state, '', `/reels/${id}/`);
+      expect(swipe('video')).toBe(true);
+    }
+    // The way back to the tab, from a profile that was opened there.
+    history.pushState({}, '', '/friend.name/');
+    history.pushState({}, '', '/reels/Cthree3/');
+    expect(swipe('video')).toBe(true);
+    expect(back).not.toHaveBeenCalled();
+  });
+});

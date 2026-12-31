@@ -111,6 +111,11 @@ export interface IsolateSurface extends SurfaceBase {
   kind: 'isolate';
   /** Routes that render exactly one item and must not advance to a next item. */
   patterns: string[];
+  /**
+   * The page of the item itself leads on, as on TikTok: other items stand below the player, and at the end of the
+   * item the next one starts in its place. Also true when the item is a photo, with no video on the page.
+   */
+  leadsOn?: boolean;
   /** Where to send the user when they try to advance. */
   onAdvance: 'back' | 'redirect';
   redirect?: string;

@@ -72,18 +72,7 @@ final class WebPageUITests: XCTestCase {
     /// "Block Reels" is off: the Reels tab plays its first Reel, and a swipe stays on it. Before, it went from Reel to
     /// Reel, and it still does so when "One video at a time" is off too.
     func testTheReelsTabStaysOnItsFirstReel() {
-        let done = app.buttons["Done"].firstMatch // after it, the next test does not begin on this page
-        addTeardownBlock { [self] in
-            if done.exists { done.tap() }
-            app.launch()
-            setInstagram(["Block Reels": true, "One video at a time": true])
-        }
-        app.launch()
-        setInstagram(["Block Reels": false, "One video at a time": true])
-        save("reels-tab-switches")
-        app.open(URL(string: "noscroll://open/instagram")!)
-        press("Open Reels tab")
-        XCTAssertTrue(sees("Player at Reel 1"), "the Reels tab does not open")
+        openReelsTab()
         for swipe in 1...3 {
             app.webViews.firstMatch.swipeUp(velocity: swipe == 1 ? .default : .fast)
             sleep(2)
@@ -94,7 +83,7 @@ final class WebPageUITests: XCTestCase {
         app.webViews.staticTexts["Player at Reel 1"].firstMatch.tap()
         XCTAssertTrue(sees("Sound on"), "a tap does not turn the sound on")
 
-        done.tap()
+        app.buttons["Done"].firstMatch.tap()
         setInstagram(["One video at a time": false])
         app.open(URL(string: "noscroll://open/instagram")!)
         press("Open Reels tab")
@@ -102,6 +91,38 @@ final class WebPageUITests: XCTestCase {
         app.webViews.firstMatch.swipeUp()
         XCTAssertTrue(sees("Player at Reel 2"), "the Reels tab does not scroll with the switch off")
         save("reels-tab-switch-off")
+    }
+
+    /// iOS ended the app in the middle of the Reels tab, and the page loads again. The first swipe left the tab.
+    func testTheReelsTabThatLoadsAgainStaysOnItsReel() {
+        openReelsTab()
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.terminate()
+        app.launch()
+        app.buttons["Open Instagram"].firstMatch.tap()
+        XCTAssertTrue(sees("Player at Reel 1"), "the Reel does not come back")
+        for swipe in 1...2 {
+            app.webViews.firstMatch.swipeUp()
+            sleep(2)
+            save("reels-tab-again-\(swipe)")
+            XCTAssertTrue(app.webViews.staticTexts["Player at Reel 1"].firstMatch.exists, "a swipe leaves the Reel")
+        }
+    }
+
+    /// The title of the comments does not scroll, so a swipe on it went to the player behind it.
+    func testASwipeOnTheTitleOfTheCommentsDoesNotMoveTheReel() {
+        openReelsTab()
+        press("Reel comments")
+        let title = app.webViews.staticTexts["Comments"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "no comments")
+        for _ in 1...2 {
+            title.swipeUp()
+            sleep(2)
+        }
+        save("reels-tab-comments-title")
+        XCTAssertTrue(title.exists, "the comments disappeared")
+        XCTAssertTrue(app.webViews.staticTexts["Player at Reel 1"].firstMatch.exists, "the Reel behind the comments moved")
     }
 
     /// TikTok: a swipe on a video that a friend sent showed a long list of other videos, and at its end another video
@@ -230,6 +251,22 @@ final class WebPageUITests: XCTestCase {
         if let picture { save(picture) }
         if !home { save("not-the-home-page-\(name.filter(\.isLetter))") }
         XCTAssertTrue(home, "Instagram does not open its home page")
+    }
+
+    /// "Block Reels" is off for this test only.
+    private func openReelsTab() {
+        let done = app.buttons["Done"].firstMatch // after it, the next test does not begin on this page
+        addTeardownBlock { [self] in
+            if done.exists { done.tap() }
+            app.launch()
+            setInstagram(["Block Reels": true, "One video at a time": true])
+        }
+        app.launch()
+        setInstagram(["Block Reels": false, "One video at a time": true])
+        save("reels-tab-switches")
+        app.open(URL(string: "noscroll://open/instagram")!)
+        press("Open Reels tab")
+        XCTAssertTrue(sees("Player at Reel 1"), "the Reels tab does not open")
     }
 
     /// Blocks has the switches of Instagram at its top.

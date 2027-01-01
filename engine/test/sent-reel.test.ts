@@ -144,6 +144,44 @@ describe('The player gets no swipe to the next Reel', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  // The title of a sheet does not scroll, so the browser does not take the finger, and the player behind it got the
+  // whole swipe when the sheet is a part of the player. A finger that goes down can close the sheet.
+  describe('the title of a sheet that is a part of the player', () => {
+    const TITLE = COMMENTS.replace('<div id', "<h1 id='title'>Comments</h1><div id");
+    const sheet = (html = TITLE) => {
+      open('/reel/Cabc123/');
+      document.querySelector('main')!.insertAdjacentHTML('beforeend', html);
+      const list = document.getElementById('list');
+      if (list) Object.defineProperties(list, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
+    };
+
+    it('a swipe up: the player hears a short move, and that it is over', () => {
+      sheet();
+      expect(heard('#title', 200)).toEqual(['pointermove', 'pointercancel']);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('over a post there is no next item: the sheet hears all of it', () => {
+      open('/p/Cabc123/', POST);
+      document.querySelector('main')!.insertAdjacentHTML('beforeend', TITLE);
+      expect(heard('#title', 200)).toEqual(['pointermove', 'pointermove', 'pointerup']);
+    });
+
+    it('two comments with nothing to scroll: as the title', () => {
+      sheet("<div role='dialog'><p id='title'>a comment</p></div>");
+      expect(heard('#title', 200)).toEqual(['pointermove', 'pointercancel']);
+    });
+
+    it.each([['a swipe down', 800, 100], ['a tap', 500, 100], ['a finger to the side', 495, 300]])(
+      '%s: the sheet hears all of it',
+      (_name, end, x) => {
+        sheet();
+        expect(heard('#title', end, x)).toEqual(['pointermove', 'pointermove', 'pointerup']);
+        expect(back).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it('a list of comments still hears the finger', () => {
     open('/reel/Cabc123/', PLAYER);
     document.querySelector('main')!.insertAdjacentHTML('beforeend', COMMENTS);

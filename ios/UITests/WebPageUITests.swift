@@ -110,6 +110,23 @@ final class WebPageUITests: XCTestCase {
         }
     }
 
+    /// Only on the test branch: iOS ends the process of the page, and the same web view loads it again.
+    func testTheReelsTabAfterItsProcessEnded() {
+        openReelsTab()
+        let file = URL(fileURLWithPath: shots).appendingPathComponent("end-process")
+        XCTAssertNoThrow(try "now".write(to: file, atomically: true, encoding: .utf8))
+        for _ in 1...30 where FileManager.default.fileExists(atPath: file.path) { sleep(1) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "nobody ended the process")
+        sleep(4)
+        XCTAssertTrue(sees("Player at Reel 1"), "the Reel does not come back")
+        for swipe in 1...2 {
+            app.webViews.firstMatch.swipeUp()
+            sleep(2)
+            save("reels-tab-ended-\(swipe)")
+            XCTAssertTrue(app.webViews.staticTexts["Player at Reel 1"].firstMatch.exists, "a swipe leaves the Reel")
+        }
+    }
+
     /// The title of the comments does not scroll, so a swipe on it went to the player behind it.
     func testASwipeOnTheTitleOfTheCommentsDoesNotMoveTheReel() {
         openReelsTab()

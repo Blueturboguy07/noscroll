@@ -56,6 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   stop();
+  localStorage.clear();
 });
 
 describe.each(['/reel/Cabc123/', '/friend.name/reel/Cabc123/', '/friend.name/reel/Cabc123/?igsh=x', '/friend.name/p/Cabc123/'])(
@@ -411,11 +412,13 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
-  // iOS ends a page in the background, and then the same address loads again with the same step of the history.
+  // iOS ends the page or the app in the background, and then the same address loads again. WebKit brings back no
+  // history.state then (seen in WKWebView.interactionState), so nothing in the step of the history can tell.
   describe('the page loads again in the middle of the tab', () => {
-    const loadAgain = (settings = {}) => {
+    const loadAgain = () => {
       stop();
-      start({ bundle: rules, settings: { ...REELS_ON, ...settings }, telemetry: false });
+      Object.getPrototypeOf(history).replaceState.call(history, null, ''); // not through the engine
+      start({ bundle: rules, settings: REELS_ON, telemetry: false });
     };
 
     it.each(GESTURES)('%s stays on the Reel, and does not leave the tab', (_name, gesture) => {
@@ -425,35 +428,37 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
       expect(back).not.toHaveBeenCalled();
     });
 
-    it('also after the page wrote its own state, and after a second time', () => {
+    it('also after another Reel took its place, and after a second time', () => {
       openTab();
-      history.replaceState({ page: 1 }, '', '/reels/Ctwo222/');
-      history.replaceState({ page: 2 }, '');
-      expect(history.state).toMatchObject({ page: 2 });
+      history.replaceState({}, '', '/reels/Ctwo222/');
       loadAgain();
-      history.replaceState(null, '', '/reels/Ctwo222/');
       loadAgain();
       swipe('video');
       expect(back).not.toHaveBeenCalled();
     });
 
-    it('the state of the page stays as it is when it is no plain object, and on all other pages', () => {
+    it('the state of the page stays as the page wrote it', () => {
       openTab();
-      history.replaceState('text', '', '/reels/Ctwo222/');
-      expect(history.state).toBe('text');
-      history.pushState({ page: 3 }, '', '/friend.name/');
-      history.replaceState({ page: 4 }, '', '/friend.name/?hl=en');
-      expect(history.state).toEqual({ page: 4 });
+      history.replaceState({ page: 1 }, '', '/reels/Ctwo222/');
+      expect(history.state).toEqual({ page: 1 });
     });
 
-    it('a Reel in a chat that loads again still goes back, also with a copy of the state of the tab', () => {
+    it('a Reel in a chat that loads again still goes back', () => {
       openTab();
-      const state = history.state;
       history.pushState({}, '', '/direct/t/123/');
-      history.pushState(state, '', '/reels/Csent11/');
+      history.pushState({}, '', '/reels/Csent11/');
       loadAgain();
       swipe('video');
       expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it('a site that may not store anything: the tab works', () => {
+      vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+        throw new DOMException('no storage', 'SecurityError');
+      });
+      openTab();
+      expect(swipe('video')).toBe(false);
+      expect(back).not.toHaveBeenCalled();
     });
   });
 

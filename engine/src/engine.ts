@@ -17,18 +17,7 @@ import { configureBridge, send } from './bridge.js';
 import { detach, stopWatchingBoxes } from './detach.js';
 import { clearSweeps, registerSweep, startObserver, stopObserver, sweepNow } from './observer.js';
 import { configureProbe, flush, record } from './probe.js';
-import {
-  compile,
-  installRouteHooks,
-  isItem,
-  isNoted,
-  itemId,
-  matchesAny,
-  noteStep,
-  onRouteChange,
-  rewrite,
-  withoutName,
-} from './routes.js';
+import { compile, installRouteHooks, isItem, itemId, matchesAny, onRouteChange, rewrite, withoutName } from './routes.js';
 import { disableIsolation, enableIsolation } from './gestures.js';
 import type {
   DomRemoveSurface,
@@ -58,6 +47,21 @@ let open: { id: string | null; tab: boolean; leave: () => void } | null = null;
 let lastItem: string | null = null;
 /** The addresses of the Reels that the Reels tab showed. Block Reels is off then. */
 const onReelsTab = new Set<string>();
+
+/**
+ * The last one of them is also in the storage of the site, for a page that loads again in the middle of the tab. iOS can
+ * end the page or the app in the background, and then only the address comes back: WebKit loses history.state there.
+ */
+const LAST_ON_TAB = 'noscroll-reels-tab';
+
+function lastOnTab(page?: string): string | null {
+  try {
+    if (page) localStorage.setItem(LAST_ON_TAB, page);
+    return localStorage.getItem(LAST_ON_TAB);
+  } catch {
+    return null; // the site may not store anything here
+  }
+}
 
 function matchesService(svc: Service): boolean {
   for (const pattern of svc.match) {
@@ -346,8 +350,6 @@ function handleRoute(path: string, replaced = false): void {
   const item = withoutName(path);
   const page = item.split('?')[0];
   if (id !== null && replaced && (open ? open.tab : /^\/reels\//.test(page))) onReelsTab.add(page);
-  // The page can also load again in the middle of the tab: then only the note on this step says so.
-  if (isNoted(page)) onReelsTab.add(page);
   const isTab = onReelsTab.has(page);
 
   // 1. rewrites: an address changes to another address
@@ -408,7 +410,7 @@ function handleRoute(path: string, replaced = false): void {
   }
   if (isolate) {
     const target = isolate;
-    if (isTab) noteStep(page);
+    if (isTab) lastOnTab(page);
     const leave = () => {
       // The person opened the tab, and there is no chat to go back to: the Reel stays.
       if (tab) return;
@@ -461,6 +463,8 @@ export function start(config: EngineConfig): boolean {
     return true;
   }
 
+  const last = lastOnTab();
+  if (last) onReelsTab.add(last);
   applyCss();
   handleRoute(location.pathname + location.search);
   send({ type: 'ready', bundleVersion: config.bundle.version, service: serviceName });

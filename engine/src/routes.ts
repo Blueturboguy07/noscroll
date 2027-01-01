@@ -15,11 +15,6 @@ const listeners = new Set<RouteListener>();
 let installed = false;
 let lastPath = '';
 
-/** A field in the state of a step of the history: see noteStep. */
-const NOTE = 'noscroll';
-let noted = '';
-let writeState: History['replaceState'] = () => {};
-
 function currentPath(): string {
   return location.pathname + location.search;
 }
@@ -37,29 +32,6 @@ function emit(replaced = false): void {
   }
 }
 
-/**
- * A note on the step of the history that is open now: this page is a part of the Reels tab. The step keeps it when the
- * page loads again, also after iOS ended the page or the app. The state of the page stays in it, with one more field.
- */
-export function noteStep(page: string): void {
-  noted = page;
-  writeNote();
-}
-
-/** The page is in the note too, because a site can copy the state of one step into the next one. */
-export const isNoted = (page: string): boolean => history.state?.[NOTE] === page;
-
-function writeNote(): void {
-  const state: unknown = history.state;
-  if (noted !== location.pathname || isNoted(noted)) return;
-  if (state !== null && Object.prototype.toString.call(state) !== '[object Object]') return;
-  try {
-    writeState.call(history, { ...(state as object), [NOTE]: noted }, '');
-  } catch {
-    /* a browser allows only so many changes of the history in a short time */
-  }
-}
-
 export function onRouteChange(fn: RouteListener): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -72,7 +44,6 @@ export function installRouteHooks(): void {
 
   const origPush = history.pushState;
   const origReplace = history.replaceState;
-  writeState = origReplace;
 
   history.pushState = function (this: History, ...args: Parameters<History['pushState']>) {
     const r = origPush.apply(this, args);
@@ -83,7 +54,6 @@ export function installRouteHooks(): void {
   history.replaceState = function (this: History, ...args: Parameters<History['replaceState']>) {
     const r = origReplace.apply(this, args);
     emit(true);
-    writeNote(); // the page wrote its own state over it
     return r;
   };
 

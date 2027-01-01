@@ -168,8 +168,11 @@
           "allow": [
             "^/direct/",
             "^/p/",
-            "^/reel/"
-          ]
+            "^/reel/",
+            "^/reels/(?!(?:audio|video)(?:/|$))[^/?]+",
+            "^/(?:tv|feature|video)/[^/]+"
+          ],
+          "oneItem": true
         },
         "grayscale": {
           "kind": "style",

@@ -12,6 +12,9 @@
        /friend/reel/SSS/     a Reel that a friend sent, with the name of its owner in the address: the same player.
                              At the next Reel it puts the address of that one in the place of the old one. It stays
                              on the screen for 0.6 s after a step back, until the page before is drawn (a guess)
+       /direct/t/FFF/        a chat with a friend, who sent the Reel /reels/SSS/: one time as a link that loads the page, and
+                             one time as a part of the site. The links in a real chat need an account: this is a guess
+       /reels/SSS/           that Reel: the player of the tab. It puts the address of the next Reel in the place of the old one
        /reels/               the Reels tab: the same player. It puts the address of the Reel on the screen, /reels/TTT<n>/,
                              in the place of its own. A tap turns its sound on or off. Its comments are a part of the
                              player. /reels/TTT<n>/ loads the same player at that Reel
@@ -130,6 +133,12 @@ function draw() {
   } else if (path === '/friend/reel/SSS/') {
     main.innerHTML = '<div class="swiper sent"><h1>Player at Reel 1</h1><video></video></div>';
     moveWithTheFinger(main.firstChild, (reel) => history.replaceState(history.state, '', `/reel/SSS${reel}/`));
+  } else if (path.startsWith('/direct/t/')) {
+    main.innerHTML = `<section><h1>Chat page</h1><div><a role="link" href="/reels/SSS/">Reel of a friend</a></div>
+      <button data-go="/reels/SSS/">Open Reel of a friend</button><button data-go="/reels/">Open Reels tab</button></section>`;
+  } else if (path.startsWith('/reels/SSS')) {
+    main.innerHTML = '<div class="swiper sent"><h1>Player at Reel 1</h1><video></video></div>';
+    moveWithTheFinger(main.firstChild, (reel) => history.replaceState(history.state, '', `/reels/SSS${reel}/`));
   } else if (path.startsWith('/reels/')) {
     const show = (reel) => history.replaceState({ page: 'reels' }, '', `/reels/TTT${reel}/`);
     main.innerHTML = '<div class="swiper"><h1>Player at Reel 1</h1><video></video><p class="sound"></p><button data-sheet>Reel comments</button></div>';
@@ -143,7 +152,7 @@ function draw() {
     main.innerHTML = `<h1>Feed page</h1><button data-go="/p/AAA/comments/">Comments of AAA</button>
       <button data-go="/reel/RRR/">Open reel</button><button data-go="/reel/PPP/">Open caption</button>
       <button data-go="/friend/reel/SSS/">Open sent reel</button>
-      <button data-go="/reels/">Open Reels tab</button>
+      <button data-go="/reels/">Open Reels tab</button><button data-go="/direct/t/FFF/">Open chat</button>
       <button data-go="/@friend/video/SSS">Open sent video</button>${post('AAA')}${post('BBB')}`;
   }
 }

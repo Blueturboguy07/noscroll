@@ -69,6 +69,41 @@ final class WebPageUITests: XCTestCase {
         }
     }
 
+    /// A friend sent the link /reels/<id>/, and "Block Reels" is on. NoScroll took the link out of the chat, and its address
+    /// opened the home page. Now that one Reel opens, and the Reels tab stays blocked.
+    func testAReelLinkOfAFriendOpensThatReelOnly() {
+        openChat()
+        app.webViews.links["Reel of a friend"].firstMatch.tap() // the page loads
+        XCTAssertTrue(sees("Player at Reel 1"), "the Reel of a friend does not open")
+        save("friend-reel-link-1")
+        app.webViews.firstMatch.swipeUp()
+        XCTAssertTrue(sees("Chat page"), "a swipe does not go back to the chat")
+        press("Open Reel of a friend") // a part of the site, no load
+        XCTAssertTrue(sees("Player at Reel 1"), "the Reel of a friend does not open in the site")
+        app.webViews.firstMatch.swipeUp(velocity: .fast)
+        save("friend-reel-link-2")
+        XCTAssertTrue(sees("Chat page"), "a quick swipe does not go back to the chat")
+        press("Open Reels tab")
+        XCTAssertTrue(sees("Feed page"), "the Reels tab opens")
+        save("friend-reel-link-tab")
+    }
+
+    /// iOS ended the app while the Reel of a friend was open: the same Reel comes back, and it still does not lead on.
+    func testAReelLinkOfAFriendComesBackWhenTheAppWasEnded() {
+        openChat()
+        press("Open Reel of a friend")
+        XCTAssertTrue(sees("Player at Reel 1"))
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.terminate()
+        app.launch()
+        app.buttons["Open Instagram"].firstMatch.tap()
+        XCTAssertTrue(sees("Player at Reel 1"), "the Reel does not come back")
+        app.webViews.firstMatch.swipeUp()
+        save("friend-reel-link-again")
+        XCTAssertTrue(sees("Chat page"), "a swipe does not go back to the chat")
+    }
+
     /// "Block Reels" is off: the Reels tab plays its first Reel, and a swipe stays on it. Before, it went from Reel to
     /// Reel, and it still does so when "One video at a time" is off too.
     func testTheReelsTabStaysOnItsFirstReel() {
@@ -251,6 +286,13 @@ final class WebPageUITests: XCTestCase {
         if let picture { save(picture) }
         if !home { save("not-the-home-page-\(name.filter(\.isLetter))") }
         XCTAssertTrue(home, "Instagram does not open its home page")
+    }
+
+    private func openChat() {
+        openFromHome()
+        press("Open chat")
+        XCTAssertTrue(sees("Chat page"), "no chat")
+        XCTAssertTrue(app.webViews.links["Reel of a friend"].firstMatch.waitForExistence(timeout: 10), "the link is not in the chat")
     }
 
     /// "Block Reels" is off for this test only.

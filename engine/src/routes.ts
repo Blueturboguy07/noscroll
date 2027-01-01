@@ -8,8 +8,11 @@
  * inside these apps — this shim is what makes route rules work at all.
  */
 
-/** `replaced`: the page put the new address in the place of the old one, so there is no step back to the old one. */
-export type RouteListener = (path: string, replaced: boolean) => void;
+/**
+ * `replaced`: the page put the new address in the place of the old one, so there is no step back to the old one.
+ * `popped`: a step back or forward, to a page that was open before.
+ */
+export type RouteListener = (path: string, replaced: boolean, popped: boolean) => void;
 
 const listeners = new Set<RouteListener>();
 let installed = false;
@@ -19,13 +22,13 @@ function currentPath(): string {
   return location.pathname + location.search;
 }
 
-function emit(replaced = false): void {
+function emit(replaced = false, popped = false): void {
   const p = currentPath();
   if (p === lastPath) return;
   lastPath = p;
   for (const fn of listeners) {
     try {
-      fn(p, replaced);
+      fn(p, replaced, popped);
     } catch {
       /* one bad listener must not stop the others */
     }
@@ -57,7 +60,7 @@ export function installRouteHooks(): void {
     return r;
   };
 
-  addEventListener('popstate', () => emit());
+  addEventListener('popstate', () => emit(false, true));
   addEventListener('hashchange', () => emit());
 
   // Belt and braces: some frameworks mutate history via internal paths we

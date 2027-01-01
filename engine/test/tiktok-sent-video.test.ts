@@ -104,17 +104,19 @@ describe.each([
 });
 
 // The rows "You may like" began on the first screen, below the player: a swipe did not reach the rest, but a tap did.
+// The bar "Search" lies over the lower edge of the video and names a search for more videos.
 describe('The videos below', () => {
   const LISTS = `<div data-e2e='recommend-list-tab-container'>You may like</div>
     <ul data-e2e='recommend-list'><li><a href='/@other/video/7999'>other</a></li></ul>
-    <div data-e2e='bottom-banner'>Watch on TikTok</div>`;
+    <div data-e2e='bottom-banner'>Watch on TikTok</div>
+    <footer data-e2e='search-after-view-banner'>Search · water frog</footer>`;
   const shown = (path: string, settings = {}): string[] => {
     open(path, VIDEO + LISTS, settings);
     return [...document.querySelectorAll('[data-e2e], video, #text')]
       .filter((e) => getComputedStyle(e).display !== 'none')
       .map((e) => e.getAttribute('data-e2e') ?? e.localName);
   };
-  const ALL = ['video', 'p', 'recommend-list-tab-container', 'recommend-list', 'bottom-banner'];
+  const ALL = ['video', 'p', 'recommend-list-tab-container', 'recommend-list', 'bottom-banner', 'search-after-view-banner'];
 
   it.each(['/@friend.name/video/7106594312292453675', '/@/video/7106594312292453675?_r=1', '/@friend.name/photo/7106594312292453675'])(
     'are hidden at %s, and the video and its text stay',

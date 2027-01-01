@@ -355,3 +355,49 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     expect(back).not.toHaveBeenCalled();
   });
 });
+  // iOS ends a page in the background, and then the same address loads again with the same step of the history.
+  describe('the page loads again in the middle of the tab', () => {
+    const loadAgain = (settings = {}) => {
+      stop();
+      start({ bundle: rules, settings: { ...REELS_ON, ...settings }, telemetry: false });
+    };
+
+    it.each(GESTURES)('%s stays on the Reel, and does not leave the tab', (_name, gesture) => {
+      openTab();
+      loadAgain();
+      expect(gesture()).toBe(false);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('also after the page wrote its own state, and after a second time', () => {
+      openTab();
+      history.replaceState({ page: 1 }, '', '/reels/Ctwo222/');
+      history.replaceState({ page: 2 }, '');
+      expect(history.state).toMatchObject({ page: 2 });
+      loadAgain();
+      history.replaceState(null, '', '/reels/Ctwo222/');
+      loadAgain();
+      swipe('video');
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('the state of the page stays as it is when it is no plain object, and on all other pages', () => {
+      openTab();
+      history.replaceState('text', '', '/reels/Ctwo222/');
+      expect(history.state).toBe('text');
+      history.pushState({ page: 3 }, '', '/friend.name/');
+      history.replaceState({ page: 4 }, '', '/friend.name/?hl=en');
+      expect(history.state).toEqual({ page: 4 });
+    });
+
+    it('a Reel in a chat that loads again still goes back, also with a copy of the state of the tab', () => {
+      openTab();
+      const state = history.state;
+      history.pushState({}, '', '/direct/t/123/');
+      history.pushState(state, '', '/reels/Csent11/');
+      loadAgain();
+      swipe('video');
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+  });
+

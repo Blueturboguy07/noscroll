@@ -17,7 +17,18 @@ import { configureBridge, send } from './bridge.js';
 import { detach, stopWatchingBoxes } from './detach.js';
 import { clearSweeps, registerSweep, startObserver, stopObserver, sweepNow } from './observer.js';
 import { configureProbe, flush, record } from './probe.js';
-import { compile, installRouteHooks, isItem, itemId, matchesAny, onRouteChange, rewrite, withoutName } from './routes.js';
+import {
+  compile,
+  installRouteHooks,
+  isItem,
+  isNoted,
+  itemId,
+  matchesAny,
+  noteStep,
+  onRouteChange,
+  rewrite,
+  withoutName,
+} from './routes.js';
 import { disableIsolation, enableIsolation } from './gestures.js';
 import type {
   DomRemoveSurface,
@@ -335,6 +346,8 @@ function handleRoute(path: string, replaced = false): void {
   // 1. rewrites: an address changes to another address
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (s.kind !== 'route-rewrite' || !isEnabled(name, s)) continue;
+  // The page can also load again in the middle of the tab: then only the note on this step says so.
+  if (isNoted(page)) onReelsTab.add(page);
     const r = s as RouteRewriteSurface;
     const next = rewrite(path, r.pattern, r.replacement);
     if (next) {
@@ -395,6 +408,7 @@ function handleRoute(path: string, replaced = false): void {
       if (tab) return;
       if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
       else history.back();
+    if (isTab) noteStep(page);
     };
     open = { id, tab, leave };
     // A page below a Reel of the tab, as its comments, scrolls.

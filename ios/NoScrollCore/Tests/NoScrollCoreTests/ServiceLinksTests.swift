@@ -54,6 +54,21 @@ final class ServiceLinksTests: XCTestCase {
         XCTAssertTrue(stays("https://m.facebook.com/checkpoint/123", tiktok))
     }
 
+    /// Google sends a person with many requests on one network from YouTube to its robot check, and from there back.
+    /// In the sheet, YouTube came back without the blocks.
+    func testTheRobotCheckOfGoogleStaysInTheWebView() {
+        XCTAssertTrue(stays("https://www.google.com/sorry/index?continue=https://m.youtube.com/&q=x", youtube))
+        XCTAssertTrue(stays("https://www.google.com/sorry", youtube))
+        // All other pages of Google are another site, and so is a robot check that YouTube did not ask for.
+        XCTAssertFalse(stays("https://www.google.com/", youtube))
+        XCTAssertFalse(stays("https://www.google.com/sorrynot", youtube))
+        XCTAssertFalse(stays("https://www.google.com/search?q=/sorry/index", youtube))
+        XCTAssertFalse(stays("https://www.google.com/url?q=https://example.com/sorry/", youtube))
+        XCTAssertFalse(stays("https://sites.google.com/sorry/index", youtube))
+        XCTAssertFalse(stays("https://www.google.com.example.net/sorry/index", youtube))
+        XCTAssertFalse(stays("https://www.google.com/sorry/index?continue=https://www.google.com/search", instagram))
+    }
+
     func testPagesThatAreNotWebAddressesStay() {
         XCTAssertTrue(stays("about:blank", instagram))
         XCTAssertTrue(stays("data:text/html,hi", instagram))

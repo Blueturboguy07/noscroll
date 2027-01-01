@@ -13,7 +13,8 @@
                              At the next Reel it puts the address of that one in the place of the old one. It stays
                              on the screen for 0.6 s after a step back, until the page before is drawn (a guess)
        /reels/               the Reels tab: the same player. It puts the address of the Reel on the screen, /reels/TTT<n>/,
-                             in the place of its own. A tap turns its sound on or off
+                             in the place of its own. A tap turns its sound on or off. Its comments are a part of the
+                             player. /reels/TTT<n>/ loads the same player at that Reel
        /@friend/video/SSS    www.tiktok.com: a video that a friend sent. Other videos stand below it on the page, and
                              at its end another video starts in its place, with the same address
      Taken from the public pages (Dec 2026): the <article> and the page that scrolls on /p/, the <video> with no
@@ -129,9 +130,9 @@ function draw() {
   } else if (path === '/friend/reel/SSS/') {
     main.innerHTML = '<div class="swiper sent"><h1>Player at Reel 1</h1><video></video></div>';
     moveWithTheFinger(main.firstChild, (reel) => history.replaceState(history.state, '', `/reel/SSS${reel}/`));
-  } else if (path === '/reels/') {
-    const show = (reel) => history.replaceState(history.state, '', `/reels/TTT${reel}/`);
-    main.innerHTML = '<div class="swiper"><h1>Player at Reel 1</h1><video></video><p class="sound"></p></div>';
+  } else if (path.startsWith('/reels/')) {
+    const show = (reel) => history.replaceState({ page: 'reels' }, '', `/reels/TTT${reel}/`);
+    main.innerHTML = '<div class="swiper"><h1>Player at Reel 1</h1><video></video><p class="sound"></p><button data-sheet>Reel comments</button></div>';
     moveWithTheFinger(main.firstChild, show);
     show(1);
   } else if (path.startsWith('/reel/SSS')) {

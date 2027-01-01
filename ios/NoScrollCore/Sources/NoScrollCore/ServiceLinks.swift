@@ -12,6 +12,11 @@ public enum ServiceLinks {
     /// "Continue with Facebook" on another service: only these paths of facebook.com stay in the web view.
     static let facebookSignInPaths = ["/dialog/oauth", "/login", "/checkpoint", "/oauth", "/two_step_verification", "/recover", "/cookie/consent"]
 
+    /// Google's robot check. Google sends a person from YouTube to /sorry/ on one of these hosts, and then back to
+    /// YouTube. In the Safari sheet YouTube came back there, without the blocks. Only this page stays: a link on it,
+    /// or another page of Google after it, is another site.
+    static let robotCheckHosts = ["www.google.com", "ipv4.google.com", "ipv6.google.com"]
+
     /// The base domains of a service from the `match` patterns of its rule bundle:
     /// "*://*.instagram.com/*" gives "instagram.com".
     public static func domains(fromMatch patterns: [String]) -> [String] {
@@ -30,14 +35,18 @@ public enum ServiceLinks {
     }
 
     /// True when `url` may load in the service's web view: a page of the service (its domains and their
-    /// subdomains), a sign-in page of another company, or a page that is not a web address (about:blank,
-    /// data:, blob:). False for any other web page: it opens in the in-app Safari sheet.
+    /// subdomains), a sign-in page of another company, Google's robot check before YouTube, or a page that is not a
+    /// web address (about:blank, data:, blob:). False for any other web page: it opens in the in-app Safari sheet.
     public static func staysInApp(_ url: URL, serviceDomains: [String]) -> Bool {
         guard let scheme = url.scheme?.lowercased() else { return true }
         guard scheme == "http" || scheme == "https" else { return true }
         guard let host = url.host?.lowercased(), !host.isEmpty else { return true }
         if serviceDomains.contains(where: { isHost(host, inDomain: $0.lowercased()) }) { return true }
         if signInHosts.contains(host) { return true }
+        if robotCheckHosts.contains(host), serviceDomains.contains("youtube.com") {
+            let path = url.path.lowercased()
+            return path == "/sorry" || path.hasPrefix("/sorry/")
+        }
         if isHost(host, inDomain: "facebook.com") {
             // Remove a Graph API version prefix: /v19.0/dialog/oauth -> /dialog/oauth.
             var path = url.path.lowercased()

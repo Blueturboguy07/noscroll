@@ -56,6 +56,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   stop();
+  localStorage.clear();
 });
 
 describe.each(['/reel/Cabc123/', '/friend.name/reel/Cabc123/', '/friend.name/reel/Cabc123/?igsh=x', '/friend.name/p/Cabc123/'])(
@@ -144,6 +145,44 @@ describe('The player gets no swipe to the next Reel', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  // The title of a sheet does not scroll, so the browser does not take the finger, and the player behind it got the
+  // whole swipe when the sheet is a part of the player. A finger that goes down can close the sheet.
+  describe('the title of a sheet that is a part of the player', () => {
+    const TITLE = COMMENTS.replace('<div id', "<h1 id='title'>Comments</h1><div id");
+    const sheet = (html = TITLE) => {
+      open('/reel/Cabc123/');
+      document.querySelector('main')!.insertAdjacentHTML('beforeend', html);
+      const list = document.getElementById('list');
+      if (list) Object.defineProperties(list, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
+    };
+
+    it('a swipe up: the player hears a short move, and that it is over', () => {
+      sheet();
+      expect(heard('#title', 200)).toEqual(['pointermove', 'pointercancel']);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('over a post there is no next item: the sheet hears all of it', () => {
+      open('/p/Cabc123/', POST);
+      document.querySelector('main')!.insertAdjacentHTML('beforeend', TITLE);
+      expect(heard('#title', 200)).toEqual(['pointermove', 'pointermove', 'pointerup']);
+    });
+
+    it('two comments with nothing to scroll: as the title', () => {
+      sheet("<div role='dialog'><p id='title'>a comment</p></div>");
+      expect(heard('#title', 200)).toEqual(['pointermove', 'pointercancel']);
+    });
+
+    it.each([['a swipe down', 800, 100], ['a tap', 500, 100], ['a finger to the side', 495, 300]])(
+      '%s: the sheet hears all of it',
+      (_name, end, x) => {
+        sheet();
+        expect(heard('#title', end, x)).toEqual(['pointermove', 'pointermove', 'pointerup']);
+        expect(back).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it('a list of comments still hears the finger', () => {
     open('/reel/Cabc123/', PLAYER);
     document.querySelector('main')!.insertAdjacentHTML('beforeend', COMMENTS);
@@ -207,6 +246,52 @@ describe('The other addresses of one video', () => {
     expect(swipes('/reels/Cabc123/', REELS_ON)).toBe(1);
     expect(swipes('/reels/Cabc123/', { ...REELS_ON, 'instagram.isolated-player': false })).toBe(1); // no second one
     expect(swipes('/reels/audio/123/', REELS_ON)).toBe(1); // a list of Reels with one sound is no Reel
+  });
+
+  // With DMs Only on, such a link opened the inbox, and only /reel/<id>/ and /p/<id>/ opened the video.
+  describe('with DMs Only on', () => {
+    const DMS_ONLY = { 'instagram.dms-only': true };
+    const opens = (path: string, settings = {}): boolean => {
+      open(path, PLAYER, { ...DMS_ONLY, ...settings });
+      return leave.mock.calls.length === 0;
+    };
+
+    it.each(['/tv/Cabc123/', '/friend.name/tv/Cabc123/', '/feature/Cabc123/', '/video/Cabc123/?igsh=x'])(
+      '%s opens, and a swipe goes back to the chat',
+      (path) => {
+        expect(opens(path)).toBe(true);
+        swipe('video');
+        expect(back).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('/reels/<id>/ opens when Block Reels is off, and a swipe goes back to the chat', () => {
+      expect(opens('/reels/Cabc123/', REELS_ON)).toBe(true);
+      swipe('video');
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it('/reels/<id>/ stays blocked when Block Reels is on', () => {
+      expect(opens('/reels/Cabc123/')).toBe(false);
+      expect(leave).toHaveBeenCalledWith('/');
+    });
+
+    it.each(['/', '/reels/', '/reels/audio/123/', '/explore/', '/friend.name/', '/tv/', '/video/'])(
+      '%s still goes to the inbox',
+      (path) => {
+        expect(opens(path, { ...REELS_ON, 'instagram.explore-route': false })).toBe(false);
+        expect(leave).toHaveBeenCalledWith('/direct/inbox/');
+      },
+    );
+
+    // "One video at a time" is off: nothing stops the swipe, and the address of the next video comes.
+    it.each(['/reel/Cabc123/', '/reels/Cabc123/', '/tv/Cabc123/'])('from %s the player does not get to the next video', (path) => {
+      expect(opens(path, { ...REELS_ON, 'instagram.isolated-player': false })).toBe(true);
+      history.replaceState(history.state, '', `${path}?img_index=2`);
+      expect(leave).not.toHaveBeenCalled();
+      history.replaceState(history.state, '', path.replace('Cabc123', 'Cnext99'));
+      expect(leave).toHaveBeenCalledWith('/direct/inbox/');
+    });
   });
 
   it('a list of Reels with one sound scrolls, also when its address changes', () => {
@@ -325,6 +410,56 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     history.pushState({}, '', '/reels/Cone111/');
     expect(swipe('video')).toBe(false);
     expect(back).not.toHaveBeenCalled();
+  });
+
+  // iOS ends the page or the app in the background, and then the same address loads again. WebKit brings back no
+  // history.state then (seen in WKWebView.interactionState), so nothing in the step of the history can tell.
+  describe('the page loads again in the middle of the tab', () => {
+    const loadAgain = () => {
+      stop();
+      Object.getPrototypeOf(history).replaceState.call(history, null, ''); // not through the engine
+      start({ bundle: rules, settings: REELS_ON, telemetry: false });
+    };
+
+    it.each(GESTURES)('%s stays on the Reel, and does not leave the tab', (_name, gesture) => {
+      openTab();
+      loadAgain();
+      expect(gesture()).toBe(false);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('also after another Reel took its place, and after a second time', () => {
+      openTab();
+      history.replaceState({}, '', '/reels/Ctwo222/');
+      loadAgain();
+      loadAgain();
+      swipe('video');
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('the state of the page stays as the page wrote it', () => {
+      openTab();
+      history.replaceState({ page: 1 }, '', '/reels/Ctwo222/');
+      expect(history.state).toEqual({ page: 1 });
+    });
+
+    it('a Reel in a chat that loads again still goes back', () => {
+      openTab();
+      history.pushState({}, '', '/direct/t/123/');
+      history.pushState({}, '', '/reels/Csent11/');
+      loadAgain();
+      swipe('video');
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it('a site that may not store anything: the tab works', () => {
+      vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+        throw new DOMException('no storage', 'SecurityError');
+      });
+      openTab();
+      expect(swipe('video')).toBe(false);
+      expect(back).not.toHaveBeenCalled();
+    });
   });
 
   it('the same Reel, sent in a chat, goes back', () => {

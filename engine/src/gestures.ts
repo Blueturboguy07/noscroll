@@ -87,6 +87,12 @@ function sheetOf(target: Element | null): Element | null {
   return dialog && [...document.querySelectorAll('article, video')].some((i) => !dialog.contains(i)) ? dialog : null;
 }
 
+/** A part of a sheet that does not scroll: its title, or two comments. */
+function isStillSheet(target: Element | null): boolean {
+  const sheet = sheetOf(target);
+  return sheet !== null && !scrollersOf(target).some((a) => sheet.contains(a));
+}
+
 /** The areas around `target` that scroll, from the inside out, without the page itself. */
 function scrollersOf(target: Element | null): HTMLElement[] {
   const all: HTMLElement[] = [];
@@ -205,13 +211,17 @@ export function enableIsolation(opts: IsolateOptions): void {
   };
   // The player of Instagram follows the pointer events, and they come also when the touch is stopped. So it gets no
   // move to the next item: with it the player went on while the page went back, and the person saw the next Reel.
+  // The title of a sheet does not scroll, so the browser does not take the finger from a player around the sheet. There
+  // only a finger that goes up is stopped: one that goes down can close the sheet.
   // The pointercancel comes with the attempt, not when the finger goes up: the step back ends the isolation, and
   // the player can still be on the screen then. A finger to the side stays with the player: the bar of the video.
   const onPointerMove = (e: PointerEvent) => {
     if (e === nudge) return;
     const moved = Math.abs(e.clientY - startY);
     if (e.pointerType !== 'touch' || moved <= Math.abs(e.clientX - startX)) return;
-    if (judge(targetOf(e), e.clientY < startY) !== 'advance') return;
+    const up = e.clientY < startY;
+    const what = judge(targetOf(e), up);
+    if (what !== 'advance' && !(what === 'hold' && up && isStillSheet(targetOf(e)))) return;
     e.stopPropagation();
     if (moved > threshold) cancel(e);
   };

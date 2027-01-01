@@ -54,6 +54,8 @@ let inert = false;
 let passwordField: Element | null = null;
 /** The one item that is open now, and the way back from it. */
 let open: { id: string | null; tab: boolean; leave: () => void } | null = null;
+/** The id of the item at the address before this one, or null. */
+let lastItem: string | null = null;
 /** The addresses of the Reels that the Reels tab showed. Block Reels is off then. */
 const onReelsTab = new Set<string>();
 
@@ -257,6 +259,7 @@ function updatePause(): void {
     removeCss();
     disableIsolation();
     open = null;
+    lastItem = null;
   } else {
     applyCss();
   }
@@ -333,6 +336,8 @@ function handleRoute(path: string, replaced = false): void {
   // The player went on to the next item: then it puts the address of that item in the place of the old one. A
   // person who opens another post makes a new step in the history.
   const id = itemId(path);
+  const wentOn = replaced && id !== null && lastItem !== null && id !== lastItem;
+  lastItem = id;
   if (replaced && open && !open.tab && id !== null && id !== open.id) {
     open.leave();
     return;
@@ -341,13 +346,13 @@ function handleRoute(path: string, replaced = false): void {
   const item = withoutName(path);
   const page = item.split('?')[0];
   if (id !== null && replaced && (open ? open.tab : /^\/reels\//.test(page))) onReelsTab.add(page);
+  // The page can also load again in the middle of the tab: then only the note on this step says so.
+  if (isNoted(page)) onReelsTab.add(page);
   const isTab = onReelsTab.has(page);
 
   // 1. rewrites: an address changes to another address
   for (const [name, s] of Object.entries(service.surfaces)) {
     if (s.kind !== 'route-rewrite' || !isEnabled(name, s)) continue;
-  // The page can also load again in the middle of the tab: then only the note on this step says so.
-  if (isNoted(page)) onReelsTab.add(page);
     const r = s as RouteRewriteSurface;
     const next = rewrite(path, r.pattern, r.replacement);
     if (next) {
@@ -379,7 +384,7 @@ function handleRoute(path: string, replaced = false): void {
     if (s.kind !== 'route-allow-only' || !isEnabled(name, s)) continue;
     const r = s as RouteAllowOnlySurface;
     if (isAuthSurface({ hostname: location.hostname, pathname: path.split('?')[0] })) break;
-    if (!matchesAny(item, compile(r.allow))) {
+    if (!matchesAny(item, compile(r.allow)) || (r.oneItem && wentOn)) {
       send({ type: 'route', path, blocked: true });
       location.replace(r.redirect);
       return;
@@ -403,12 +408,12 @@ function handleRoute(path: string, replaced = false): void {
   }
   if (isolate) {
     const target = isolate;
+    if (isTab) noteStep(page);
     const leave = () => {
       // The person opened the tab, and there is no chat to go back to: the Reel stays.
       if (tab) return;
       if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
       else history.back();
-    if (isTab) noteStep(page);
     };
     open = { id, tab, leave };
     // A page below a Reel of the tab, as its comments, scrolls.
@@ -470,6 +475,7 @@ export function stop(): void {
   stopWatchingBoxes();
   passwordField = null;
   open = null;
+  lastItem = null;
   onReelsTab.clear();
   cfg = null;
   service = null;

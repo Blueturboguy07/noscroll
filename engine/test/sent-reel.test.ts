@@ -247,6 +247,52 @@ describe('The other addresses of one video', () => {
     expect(swipes('/reels/audio/123/', REELS_ON)).toBe(1); // a list of Reels with one sound is no Reel
   });
 
+  // With DMs Only on, such a link opened the inbox, and only /reel/<id>/ and /p/<id>/ opened the video.
+  describe('with DMs Only on', () => {
+    const DMS_ONLY = { 'instagram.dms-only': true };
+    const opens = (path: string, settings = {}): boolean => {
+      open(path, PLAYER, { ...DMS_ONLY, ...settings });
+      return leave.mock.calls.length === 0;
+    };
+
+    it.each(['/tv/Cabc123/', '/friend.name/tv/Cabc123/', '/feature/Cabc123/', '/video/Cabc123/?igsh=x'])(
+      '%s opens, and a swipe goes back to the chat',
+      (path) => {
+        expect(opens(path)).toBe(true);
+        swipe('video');
+        expect(back).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('/reels/<id>/ opens when Block Reels is off, and a swipe goes back to the chat', () => {
+      expect(opens('/reels/Cabc123/', REELS_ON)).toBe(true);
+      swipe('video');
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it('/reels/<id>/ stays blocked when Block Reels is on', () => {
+      expect(opens('/reels/Cabc123/')).toBe(false);
+      expect(leave).toHaveBeenCalledWith('/');
+    });
+
+    it.each(['/', '/reels/', '/reels/audio/123/', '/explore/', '/friend.name/', '/tv/', '/video/'])(
+      '%s still goes to the inbox',
+      (path) => {
+        expect(opens(path, { ...REELS_ON, 'instagram.explore-route': false })).toBe(false);
+        expect(leave).toHaveBeenCalledWith('/direct/inbox/');
+      },
+    );
+
+    // "One video at a time" is off: nothing stops the swipe, and the address of the next video comes.
+    it.each(['/reel/Cabc123/', '/reels/Cabc123/', '/tv/Cabc123/'])('from %s the player does not get to the next video', (path) => {
+      expect(opens(path, { ...REELS_ON, 'instagram.isolated-player': false })).toBe(true);
+      history.replaceState(history.state, '', `${path}?img_index=2`);
+      expect(leave).not.toHaveBeenCalled();
+      history.replaceState(history.state, '', path.replace('Cabc123', 'Cnext99'));
+      expect(leave).toHaveBeenCalledWith('/direct/inbox/');
+    });
+  });
+
   it('a list of Reels with one sound scrolls, also when its address changes', () => {
     open('/reels/audio/123/', '<main><p>one sound</p></main>', REELS_ON);
     history.replaceState(history.state, '', '/reels/audio/123/?hl=en');
@@ -365,34 +411,6 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
-  it('the same Reel, sent in a chat, goes back', () => {
-    openTab();
-    history.pushState({}, '', '/direct/t/123/');
-    history.pushState({}, '', '/reel/Cone111/');
-    swipe('video');
-    expect(back).toHaveBeenCalledTimes(1);
-  });
-
-  it('a Reel in a chat still goes back, also right after the tab, and the tab stays right after that Reel', () => {
-    openTab();
-    history.pushState({}, '', '/reel/Csent11/');
-    swipe('video');
-    expect(back).toHaveBeenCalledTimes(1);
-    history.pushState({}, '', '/reels/');
-    history.replaceState({}, '', '/reels/Cnew333/');
-    swipe('video');
-    expect(back).toHaveBeenCalledTimes(1);
-  });
-
-  it('it scrolls as before when "One video at a time" is off', () => {
-    openTab({ 'instagram.isolated-player': false });
-    for (const id of ['Cone111', 'Ctwo222', 'Cthree3']) {
-      history.replaceState(history.state, '', `/reels/${id}/`);
-      for (const [, gesture] of GESTURES) expect(gesture()).toBe(true);
-    }
-    expect(back).not.toHaveBeenCalled();
-  });
-});
   // iOS ends a page in the background, and then the same address loads again with the same step of the history.
   describe('the page loads again in the middle of the tab', () => {
     const loadAgain = (settings = {}) => {
@@ -439,3 +457,31 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
     });
   });
 
+  it('the same Reel, sent in a chat, goes back', () => {
+    openTab();
+    history.pushState({}, '', '/direct/t/123/');
+    history.pushState({}, '', '/reel/Cone111/');
+    swipe('video');
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Reel in a chat still goes back, also right after the tab, and the tab stays right after that Reel', () => {
+    openTab();
+    history.pushState({}, '', '/reel/Csent11/');
+    swipe('video');
+    expect(back).toHaveBeenCalledTimes(1);
+    history.pushState({}, '', '/reels/');
+    history.replaceState({}, '', '/reels/Cnew333/');
+    swipe('video');
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('it scrolls as before when "One video at a time" is off', () => {
+    openTab({ 'instagram.isolated-player': false });
+    for (const id of ['Cone111', 'Ctwo222', 'Cthree3']) {
+      history.replaceState(history.state, '', `/reels/${id}/`);
+      for (const [, gesture] of GESTURES) expect(gesture()).toBe(true);
+    }
+    expect(back).not.toHaveBeenCalled();
+  });
+});

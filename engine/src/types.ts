@@ -96,6 +96,8 @@ export interface RouteAllowOnlySurface extends SurfaceBase {
   kind: 'route-allow-only';
   /** Routes that remain reachable. Auth surfaces are always allowed on top. */
   allow: string[];
+  /** One allowed item does not lead on to the next: an item that takes the place of another one is not allowed. */
+  oneItem?: boolean;
   redirect: string;
 }
 

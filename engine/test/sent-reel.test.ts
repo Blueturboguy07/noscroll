@@ -648,6 +648,15 @@ describe('A Reel of a friend at /reels/<id>/, with Block Reels on', () => {
     expect(back).not.toHaveBeenCalled();
   });
 
+  it('a friend sends the Reel that was the next one before: it opens, and it comes back when the page loads again', () => {
+    open(SENT);
+    history.replaceState({}, '', '/reels/Cnext99/');
+    pop('/direct/t/123/');
+    history.pushState({}, '', '/reels/Cnext99/');
+    load('/reels/Cnext99/');
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   it('a Reel that the tab showed before opens when a friend sends it', () => {
     open('/reels/');
     history.replaceState({}, '', '/reels/Cone111/');

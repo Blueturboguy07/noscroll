@@ -424,6 +424,7 @@ function handleRoute(path: string, replaced = false, popped = false): void {
         lastOnTab(page);
       } else {
         onReelsTab.delete(page);
+        if (lastOnTab() === page) forgetLastOnTab();
       }
     }
   } else if (id !== null && replaced && (open ? open.tab : /^\/reels\//.test(page))) {

@@ -626,6 +626,28 @@ describe('A Reel of a friend at /reels/<id>/, with Block Reels on', () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  // The player can still be on the screen after the step back. A second quick swipe moved it on, and the next Reel took the
+  // place of the chat.
+  it.each([[SENT, {}], [SENT, DMS_ONLY], ['/reel/Cabc123/', {}]])('from %s, two quick swipes: the chat comes back', (path, settings) => {
+    open(path, PLAYER, settings);
+    swipe('video');
+    pop('/direct/t/123/');
+    history.replaceState({}, '', path.replace('Cabc123', 'Cnext99'));
+    expect(leave.mock.calls).toEqual([['/direct/t/123/']]);
+    expect(swipe('video')).toBe(false); // until the chat is there, the player stays on that Reel
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a step back, the chat changes its address, and the next link opens', () => {
+    open(SENT);
+    pop('/direct/t/123/');
+    history.replaceState({}, '', '/direct/t/123/?x=1');
+    history.pushState({}, '', '/reels/Csecond/');
+    history.replaceState({}, '', '/reels/Csecond/?igsh=x');
+    expect(leave).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+  });
+
   it('a Reel that the tab showed before opens when a friend sends it', () => {
     open('/reels/');
     history.replaceState({}, '', '/reels/Cone111/');

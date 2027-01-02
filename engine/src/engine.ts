@@ -45,6 +45,8 @@ let passwordField: Element | null = null;
 let open: { id: string | null; tab: boolean; leave: () => void } | null = null;
 /** The address before this one, without the name of an owner, or null. */
 let lastPage: string | null = null;
+/** The page that a step back from the one item brought, until the next address, or null. */
+let steppedBackTo: string | null = null;
 /** The addresses of the Reels that the Reels tab showed. With Block Reels on: of all Reels that no friend sent. */
 const onReelsTab = new Set<string>();
 
@@ -311,6 +313,7 @@ function updatePause(): void {
     disableIsolation();
     open = null;
     lastPage = null;
+    steppedBackTo = null;
   } else {
     applyCss();
   }
@@ -375,6 +378,12 @@ function sweepDom(): void {
 
 /* ------------------------------------------------------------- routing */
 
+/** Another page loads, and until it comes, the player on the screen stays on its Reel. */
+function holdPlayer(id: string | null): void {
+  open = { id, tab: true, leave: () => {} };
+  enableIsolation({ tab: true, onAdvance: open.leave });
+}
+
 function handleRoute(path: string, replaced = false, popped = false): void {
   if (!service) return;
 
@@ -393,6 +402,18 @@ function handleRoute(path: string, replaced = false, popped = false): void {
   const idBefore = before === null ? null : itemId(before);
   lastPage = page;
   const wentOn = replaced && id !== null && idBefore !== null && id !== idBefore;
+
+  // The player can still be on the screen for a moment after a step back. A second quick swipe moves it on, and it puts
+  // the address of the next Reel in the place of the chat. No friend sent that one: the chat comes back.
+  const chat = replaced && id !== null ? steppedBackTo : null;
+  steppedBackTo = popped && open && !open.tab && id === null ? page : null;
+  const block = service.surfaces[REELS_BLOCK];
+  if (chat !== null && block && isEnabled(REELS_BLOCK, block)) {
+    send({ type: 'route', path, blocked: true });
+    location.replace(chat);
+    holdPlayer(id);
+    return;
+  }
 
   const alone = isReelOfBlockedTab(page);
   if (alone) {
@@ -441,10 +462,7 @@ function handleRoute(path: string, replaced = false, popped = false): void {
       send({ type: 'route', path, blocked: true });
       location.replace(r.redirect);
       // The home page can be slow. Until it comes, the tab is on the screen, and it led from Reel to Reel.
-      if (name === REELS_BLOCK) {
-        open = { id, tab: true, leave: () => {} };
-        enableIsolation({ tab: true, onAdvance: open.leave });
-      }
+      if (name === REELS_BLOCK) holdPlayer(id);
       return;
     }
   }
@@ -557,6 +575,7 @@ export function stop(): void {
   passwordField = null;
   open = null;
   lastPage = null;
+  steppedBackTo = null;
   onReelsTab.clear();
   cfg = null;
   service = null;

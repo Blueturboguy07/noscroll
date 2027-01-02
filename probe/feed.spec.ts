@@ -187,6 +187,15 @@ for (const [name, path, order] of [
   });
 }
 
+// A friend sends a Reel with the address /reels/<id>/. The rule for the row of Reels took the whole chat for that row.
+test('a chat with a link to a Reel stays, and the link too', async ({ page }) => {
+  const chat = '<section><h1>Chat</h1><div><a role="link" href="/reels/Cabc123/">Reel</a></div></section><nav><a role="link" href="/reels/">Reels</a></nav>';
+  await open(page, {}, true, bundle, chat, '/direct/t/1/');
+  await settle(page);
+  await expect(page.locator('section a:visible')).toHaveText('Reel');
+  await expect(page.locator('nav a')).toHaveCount(0);
+});
+
 // A photo post that only carries a music label (/reels/audio/<id>/) is an ordinary post: it stays in all four
 // positions of "Block Reels" and "Block Reels tray in feed".
 const music = '<article id="p">Photo <a role="link" href="/reels/audio/77/">song</a></article>';

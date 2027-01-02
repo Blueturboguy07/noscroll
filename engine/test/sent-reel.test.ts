@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { start, stop } from '../src/engine.js';
+import { __internal, start, stop } from '../src/engine.js';
 import type { RuleBundle } from '../src/types.js';
 
 const rules = JSON.parse(
@@ -239,7 +239,7 @@ describe('The other addresses of one video', () => {
     },
   );
 
-  // Block Reels sends /reels/ and all below it to the home page, so this counts when that switch is off.
+  // Block Reels off. With that switch on: "A Reel of a friend at /reels/<id>/, with Block Reels on".
   const REELS_ON = { 'instagram.reels-route': false, 'instagram.reels-tab': false };
 
   it('/reels/<id>/ with Block Reels off: a swipe goes back to the chat', () => {
@@ -269,11 +269,6 @@ describe('The other addresses of one video', () => {
       expect(opens('/reels/Cabc123/', REELS_ON)).toBe(true);
       swipe('video');
       expect(back).toHaveBeenCalledTimes(1);
-    });
-
-    it('/reels/<id>/ stays blocked when Block Reels is on', () => {
-      expect(opens('/reels/Cabc123/')).toBe(false);
-      expect(leave).toHaveBeenCalledWith('/');
     });
 
     it.each(['/', '/reels/', '/reels/audio/123/', '/explore/', '/friend.name/', '/tv/', '/video/'])(
@@ -488,5 +483,234 @@ describe('The Reels tab, for a person who switched Block Reels off', () => {
       for (const [, gesture] of GESTURES) expect(gesture()).toBe(true);
     }
     expect(back).not.toHaveBeenCalled();
+  });
+});
+
+// A friend can send a Reel as /reels/<id>/ too. Block Reels sent it to the home page, because the Reels tab shows its Reels
+// at the same addresses: it opens at /reels/, and then the address of a Reel takes the place of that one.
+describe('A Reel of a friend at /reels/<id>/, with Block Reels on', () => {
+  const SENT = '/reels/Cabc123/';
+  const ONE_VIDEO_OFF = { 'instagram.isolated-player': false };
+  const DMS_ONLY = { 'instagram.dms-only': true };
+
+  /** A step back or forward. */
+  const pop = (path: string): void => {
+    Object.getPrototypeOf(history).replaceState.call(history, null, '', path); // not through the engine
+    dispatchEvent(new PopStateEvent('popstate'));
+  };
+
+  /** The page loads: a link that opens with a load, a new load, or iOS that ended the app. Only the address is left. */
+  function load(path: string, settings = {}): void {
+    stop();
+    pop(path);
+    document.body.innerHTML = PLAYER;
+    start({ bundle: rules, settings, telemetry: false });
+  }
+  const arrowsAreHidden = (): boolean => {
+    document.querySelector('main')!.insertAdjacentHTML('beforeend', "<div role='toolbar'><button>next</button></div>");
+    return getComputedStyle(document.querySelector("[role='toolbar']")!).display === 'none';
+  };
+
+  describe.each([
+    ['the normal switches', {}],
+    ['"One video at a time" off', ONE_VIDEO_OFF],
+    ['DMs Only on', DMS_ONLY],
+    ['DMs Only on and "One video at a time" off', { ...DMS_ONLY, ...ONE_VIDEO_OFF }],
+  ])('%s', (_name, settings) => {
+    it.each([SENT, '/reels/Cabc123', '/reels/Cabc123/?igsh=x'])('%s opens from a chat, and after a load', (path) => {
+      open(path, PLAYER, settings);
+      load(path, settings);
+      expect(leave).not.toHaveBeenCalled();
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a swipe', () => swipe('video')],
+      ['the wheel', () => fire('video', new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }))],
+      ['a key', () => fire('video', new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))],
+    ])('%s goes back to the chat', (_gesture, gesture) => {
+      open(SENT, PLAYER, settings);
+      expect(gesture()).toBe(false);
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(leave).not.toHaveBeenCalled();
+    });
+
+    // Also a link to a Reel that is gone: Instagram shows another Reel then, and puts its address there.
+    it('the next Reel goes back to the chat, and it does not open when the page loads again or comes back', () => {
+      open(SENT, PLAYER, settings);
+      history.replaceState({}, '', '/reels/Cnext99/');
+      expect(back).toHaveBeenCalledTimes(1);
+      pop('/direct/t/123/');
+      pop('/reels/Cnext99/');
+      expect(leave).toHaveBeenCalledWith('/');
+      leave.mockClear();
+      load('/reels/Cnext99/', settings);
+      expect(leave).toHaveBeenCalledWith('/');
+    });
+
+    it('with no step before it: the next Reel and a swipe go to the home page', () => {
+      vi.spyOn(history, 'length', 'get').mockReturnValue(1);
+      load(SENT, settings);
+      swipe('video');
+      expect(leave.mock.calls).toEqual([['/']]);
+      history.replaceState({}, '', '/reels/Cnext99/');
+      expect(leave.mock.calls).toEqual([['/'], ['/']]);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('the arrows to the other Reels are hidden', () => {
+      open(SENT, PLAYER, settings);
+      expect(arrowsAreHidden()).toBe(true);
+    });
+
+    it.each(['/reels/', '/reels', '/reels/?next=x', '/reels/audio/123/', '/reels/video/123/'])('%s stays blocked', (path) => {
+      open(path, PLAYER, settings);
+      expect(leave).toHaveBeenCalledWith('/');
+      leave.mockClear();
+      load(path, settings);
+      expect(leave).toHaveBeenCalledWith('/');
+    });
+
+    it('the Reels of the tab stay blocked: the block is slow, a new load, iOS ended the app', () => {
+      open('/reels/', PLAYER, settings);
+      for (const id of ['Cone111', 'Ctwo222']) {
+        leave.mockClear();
+        history.replaceState({}, '', `/reels/${id}/`);
+        expect(leave).toHaveBeenCalledWith('/');
+        expect(swipe('video')).toBe(false); // the tab is still on the screen, and it stays on its Reel
+      }
+      expect(back).not.toHaveBeenCalled();
+      leave.mockClear();
+      load('/reels/Ctwo222/', settings);
+      expect(leave).toHaveBeenCalledWith('/');
+    });
+
+    it('the tab that loads stays blocked too, and so does the way back to its Reel', () => {
+      load('/reels/', settings);
+      history.replaceState({}, '', '/reels/Cone111/');
+      expect(leave).toHaveBeenCalledTimes(2);
+      pop('/direct/t/123/');
+      pop('/reels/Cone111/');
+      expect(leave).toHaveBeenCalledTimes(3);
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    it('the tab from a sent Reel stays blocked', () => {
+      open(SENT, PLAYER, settings);
+      history.pushState({}, '', '/reels/');
+      expect(leave).toHaveBeenCalledWith('/');
+      history.replaceState({}, '', '/reels/Cone111/');
+      leave.mockClear();
+      load('/reels/Cone111/', settings);
+      expect(leave).toHaveBeenCalledWith('/');
+    });
+  });
+
+  it.each(['/', '/?variant=following', '/explore/', '/explore/search/', '/p/Cother1/', '/reel/Cother1/', SENT])(
+    'a Reel that opens from %s stays blocked: it is in a row of Reels or leads on',
+    (from) => {
+      open(from, PLAYER, { 'instagram.explore-route': false });
+      history.pushState({}, '', '/reels/Cone111/');
+      expect(leave).toHaveBeenCalledWith('/');
+    },
+  );
+
+  it('two links, one after the other, and the way back to a sent Reel', () => {
+    open(SENT);
+    pop('/direct/t/123/');
+    history.pushState({}, '', '/reels/Csecond/');
+    history.pushState({}, '', '/');
+    pop('/reels/Csecond/');
+    expect(leave).not.toHaveBeenCalled();
+    swipe('video');
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  // The player can still be on the screen after the step back. A second quick swipe moved it on, and the next Reel took the
+  // place of the chat.
+  it.each([[SENT, {}], [SENT, DMS_ONLY], ['/reel/Cabc123/', {}]])('from %s, two quick swipes: the chat comes back', (path, settings) => {
+    open(path, PLAYER, settings);
+    swipe('video');
+    pop('/direct/t/123/');
+    history.replaceState({}, '', path.replace('Cabc123', 'Cnext99'));
+    expect(leave.mock.calls).toEqual([['/direct/t/123/']]);
+    expect(swipe('video')).toBe(false); // until the chat is there, the player stays on that Reel
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a step back, the chat changes its address, and the next link opens', () => {
+    open(SENT);
+    pop('/direct/t/123/');
+    history.replaceState({}, '', '/direct/t/123/?x=1');
+    history.pushState({}, '', '/reels/Csecond/');
+    history.replaceState({}, '', '/reels/Csecond/?igsh=x');
+    expect(leave).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  it('a friend sends the Reel that was the next one before: it opens, and it comes back when the page loads again', () => {
+    open(SENT);
+    history.replaceState({}, '', '/reels/Cnext99/');
+    pop('/direct/t/123/');
+    history.pushState({}, '', '/reels/Cnext99/');
+    load('/reels/Cnext99/');
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it('a Reel that the tab showed before opens when a friend sends it', () => {
+    open('/reels/');
+    history.replaceState({}, '', '/reels/Cone111/');
+    leave.mockClear();
+    history.replaceState({}, '', '/direct/t/123/');
+    history.pushState({}, '', '/reels/Cone111/');
+    load('/direct/t/123/');
+    load('/reels/Cone111/');
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  // The rule for the row of Reels took the whole chat with it: see probe/feed.spec.ts, this test page cannot read it.
+  it('the link stays in the chat, and the link to the tab does not', () => {
+    open('/direct/t/123/', "<div><a role='link' href='/reels/Cabc123/' id='sent'>a Reel</a></div><nav><a role='link' href='/reels/' id='tab'>Reels</a></nav>");
+    __internal.sweepDom();
+    expect(document.getElementById('sent')).not.toBeNull();
+    expect(document.getElementById('tab')).toBeNull();
+    history.pushState({}, '', '/');
+    document.body.innerHTML = "<div><a role='link' href='/reels/Cabc123/' id='row'>a Reel</a></div>";
+    __internal.sweepDom();
+    expect(document.getElementById('row')).toBeNull();
+  });
+
+  it('its comments open and scroll', () => {
+    open(SENT, PLAYER + COMMENTS);
+    Object.defineProperties(document.getElementById('list')!, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
+    expect(swipe('#comment')).toBe(true);
+    history.pushState({}, '', '/reels/Cabc123/comments/');
+    history.pushState({}, '', SENT);
+    expect(leave).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+  });
+
+  // At document-start Chrome has no root element yet, and the isolation cannot write its style: the block comes first.
+  it.each(['/reels/', '/reels/audio/123/'])('%s is blocked before the page has a root element', (path) => {
+    stop();
+    pop(path);
+    const none = { value: null, configurable: true };
+    Object.defineProperties(document, { documentElement: none, head: none });
+    try {
+      start({ bundle: rules, settings: {}, telemetry: false });
+    } catch {
+      /* only the block counts here */
+    } finally {
+      Reflect.deleteProperty(document, 'documentElement');
+      Reflect.deleteProperty(document, 'head');
+    }
+    expect(leave).toHaveBeenCalledWith('/');
+  });
+
+  // On Android the engine starts a moment after the page. The address of the load tells where the page began.
+  it('the tab was faster than the engine: blocked', () => {
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ name: 'https://www.instagram.com/reels/' }] as never);
+    load('/reels/Cone111/');
+    expect(leave).toHaveBeenCalledWith('/');
   });
 });

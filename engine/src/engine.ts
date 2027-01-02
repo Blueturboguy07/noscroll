@@ -43,9 +43,11 @@ let inert = false;
 let passwordField: Element | null = null;
 /** The one item that is open now, and the way back from it. */
 let open: { id: string | null; tab: boolean; leave: () => void } | null = null;
-/** The id of the item at the address before this one, or null. */
-let lastItem: string | null = null;
-/** The addresses of the Reels that the Reels tab showed. Block Reels is off then. */
+/** The address before this one, without the name of an owner, or null. */
+let lastPage: string | null = null;
+/** The page that a step back from the one item brought, until the next address, or null. */
+let steppedBackTo: string | null = null;
+/** The addresses of the Reels that the Reels tab showed. With Block Reels on: of all Reels that no friend sent. */
 const onReelsTab = new Set<string>();
 
 /**
@@ -61,6 +63,20 @@ function lastOnTab(page?: string): string | null {
   } catch {
     return null; // the site may not store anything here
   }
+}
+
+function forgetLastOnTab(): void {
+  try {
+    localStorage.removeItem(LAST_ON_TAB);
+  } catch {
+    /* the site may not store anything here */
+  }
+}
+
+/** The page at the address that the browser loaded, before the site changed it, or null. */
+function loadedPage(): string | null {
+  const loaded = performance.getEntriesByType('navigation')[0]?.name;
+  return loaded?.startsWith(location.origin) ? withoutName(new URL(loaded).pathname) : null;
 }
 
 function matchesService(svc: Service): boolean {
@@ -94,6 +110,33 @@ function isEnabled(name: string, s: Surface): boolean {
   return s.defaultEnabled ?? false;
 }
 
+/** "Block Reels": the Reels tab and all below it. */
+const REELS_BLOCK = 'reels-route';
+
+/** The home page, Explore and the tab itself show Reels that no friend sent. */
+const SHOWS_REELS = /^\/(?:$|(?:explore|reels)(?:\/|$))/i;
+
+/**
+ * True at the address of one Reel below the tab (/reels/<id>/) while the tab is blocked. A friend can send such an
+ * address: then that Reel opens alone, as at /reel/<id>/, and also with "One video at a time" off. The tab shows its
+ * Reels at the same addresses, and there they stay blocked: see onReelsTab.
+ */
+function isReelOfBlockedTab(page: string): boolean {
+  const block = service?.surfaces[REELS_BLOCK];
+  if (!service || block?.kind !== 'route-block' || !isEnabled(REELS_BLOCK, block)) return false;
+  return (
+    itemId(page) !== null &&
+    matchesAny(page, compile((block as RouteBlockSurface).patterns)) &&
+    Object.values(service.surfaces).some((s) => hasTab(s) && matchesAny(page, compile(s.patterns)))
+  );
+}
+
+const hasTab = (s: Surface): s is IsolateSurface => s.kind === 'isolate' && (s as IsolateSurface).tab !== undefined;
+
+/** "One video at a time" is on for this page. */
+const playsAlone = (name: string, s: Surface, page: string): boolean =>
+  isEnabled(name, s) || (hasTab(s) && isReelOfBlockedTab(page));
+
 const REEL_LINK = "a[href^='/reels/']";
 /** A photo post with music carries a link to "/reels/audio/...". That is a label on the post, not a Reel. */
 const REEL_LINK_NOT_MUSIC = "a[href^='/reels/']:not([href^='/reels/audio/'])";
@@ -114,11 +157,16 @@ const OUTSIDE_POSTS = ":not(article *):not([role='article'] *)";
  * "section:has(a Reels link)", and on Instagram the feed is a section too, so the whole feed disappeared.
  * Only the Block Feed switches may remove posts. A post that links to a Reel is still a post, so such a
  * link never takes a post. A switch that is about something in posts says so in its rule (insidePosts).
+ *
+ * In a chat of Instagram a link to one Reel is from a friend, and no row of Reels. With it the rule for the row took the
+ * whole chat. Only the link to the tab goes there.
  */
 function selectorsOf(name: string, rule: DomRemoveSurface): string[] {
   if (name === 'feed' || name === 'home-feed') return rule.selectors;
+  const inChat = location.pathname.startsWith('/direct/');
   return rule.selectors
     .filter((sel) => !(sel.startsWith('article:has(') && sel.includes(REEL_LINK)))
+    .map((sel) => (inChat ? sel.replace(/\[href\^='\/reels\/?'\]/g, "[href='/reels/']") : sel))
     .map((selector) => {
       const sel = selector.replace(EXPLORE_LINK, EXPLORE_LINK_NOT_HASHTAG);
       const own = isBox(sel) ? `${sel.replace(REEL_LINK, REEL_LINK_NOT_MUSIC)}:not(:has(article))` : sel;
@@ -147,8 +195,9 @@ function isHere(rule: DomRemoveSurface): boolean {
 function buildCss(): string {
   if (!service) return '';
   const chunks: string[] = [];
+  const page = withoutName(location.pathname);
   for (const [name, s] of Object.entries(service.surfaces)) {
-    if (!isEnabled(name, s)) continue;
+    if (!playsAlone(name, s, page)) continue;
     if (s.kind === 'dom-remove') {
       if (!isHere(s as DomRemoveSurface)) continue;
       // One CSS rule each: a browser drops a whole list when it cannot read one selector in it.
@@ -159,7 +208,7 @@ function buildCss(): string {
       chunks.push((s as StyleSurface).css);
     } else if (s.kind === 'isolate') {
       const r = s as IsolateSurface;
-      if (!r.hide || !matchesAny(withoutName(location.pathname), compile([...r.patterns, ...(r.tab ?? [])]))) continue;
+      if (!r.hide || !matchesAny(page, compile([...r.patterns, ...(r.tab ?? [])]))) continue;
       for (const sel of r.hide) chunks.push(`${sel} { display: none !important; }`);
     }
   }
@@ -263,7 +312,8 @@ function updatePause(): void {
     removeCss();
     disableIsolation();
     open = null;
-    lastItem = null;
+    lastPage = null;
+    steppedBackTo = null;
   } else {
     applyCss();
   }
@@ -328,7 +378,13 @@ function sweepDom(): void {
 
 /* ------------------------------------------------------------- routing */
 
-function handleRoute(path: string, replaced = false): void {
+/** Another page loads, and until it comes, the player on the screen stays on its Reel. */
+function holdPlayer(id: string | null): void {
+  open = { id, tab: true, leave: () => {} };
+  enableIsolation({ tab: true, onAdvance: open.leave });
+}
+
+function handleRoute(path: string, replaced = false, popped = false): void {
   if (!service) return;
 
   // Re-check on EVERY route change: an SPA can navigate from a feed into a
@@ -340,17 +396,46 @@ function handleRoute(path: string, replaced = false): void {
   // The player went on to the next item: then it puts the address of that item in the place of the old one. A
   // person who opens another post makes a new step in the history.
   const id = itemId(path);
-  const wentOn = replaced && id !== null && lastItem !== null && id !== lastItem;
-  lastItem = id;
+  const item = withoutName(path);
+  const page = item.split('?')[0];
+  const before = lastPage;
+  const idBefore = before === null ? null : itemId(before);
+  lastPage = page;
+  const wentOn = replaced && id !== null && idBefore !== null && id !== idBefore;
+
+  // The player can still be on the screen for a moment after a step back. A second quick swipe moves it on, and it puts
+  // the address of the next Reel in the place of the chat. No friend sent that one: the chat comes back.
+  const chat = replaced && id !== null ? steppedBackTo : null;
+  steppedBackTo = popped && open && !open.tab && id === null ? page : null;
+  const block = service.surfaces[REELS_BLOCK];
+  if (chat !== null && block && isEnabled(REELS_BLOCK, block)) {
+    send({ type: 'route', path, blocked: true });
+    location.replace(chat);
+    holdPlayer(id);
+    return;
+  }
+
+  const alone = isReelOfBlockedTab(page);
+  if (alone) {
+    // Only the page before tells who showed this Reel. After a step back or a new load, it is as it was before.
+    if (before !== null && before !== page && !popped) {
+      if (idBefore === null ? SHOWS_REELS.test(before) : idBefore !== id || onReelsTab.has(before)) {
+        onReelsTab.add(page);
+        lastOnTab(page);
+      } else {
+        onReelsTab.delete(page);
+        if (lastOnTab() === page) forgetLastOnTab();
+      }
+    }
+  } else if (id !== null && replaced && (open ? open.tab : /^\/reels\//.test(page))) {
+    // Instagram opens the Reels tab at /reels/ and puts the address of each Reel in the place of the one before.
+    onReelsTab.add(page);
+  }
+  const isTab = onReelsTab.has(page);
   if (replaced && open && !open.tab && id !== null && id !== open.id) {
     open.leave();
     return;
   }
-  // Instagram opens the Reels tab at /reels/ and puts the address of each Reel in the place of the one before.
-  const item = withoutName(path);
-  const page = item.split('?')[0];
-  if (id !== null && replaced && (open ? open.tab : /^\/reels\//.test(page))) onReelsTab.add(page);
-  const isTab = onReelsTab.has(page);
 
   // 1. rewrites: an address changes to another address
   for (const [name, s] of Object.entries(service.surfaces)) {
@@ -373,9 +458,12 @@ function handleRoute(path: string, replaced = false): void {
     if (s.kind !== 'route-block' || !isEnabled(name, s)) continue;
     const r = s as RouteBlockSurface;
     if (isAuthSurface({ hostname: location.hostname, pathname: path.split('?')[0] })) break;
+    if (name === REELS_BLOCK && alone && !isTab) continue;
     if (matchesAny(path, compile(r.patterns))) {
       send({ type: 'route', path, blocked: true });
       location.replace(r.redirect);
+      // The home page can be slow. Until it comes, the tab is on the screen, and it led from Reel to Reel.
+      if (name === REELS_BLOCK) holdPlayer(id);
       return;
     }
   }
@@ -398,7 +486,7 @@ function handleRoute(path: string, replaced = false): void {
   let lockPage = false;
   let tab = false;
   for (const [name, s] of Object.entries(service.surfaces)) {
-    if (s.kind !== 'isolate' || !isEnabled(name, s)) continue;
+    if (s.kind !== 'isolate' || !playsAlone(name, s, page)) continue;
     const r = s as IsolateSurface;
     const isStart = matchesAny(path, compile(r.tab ?? []));
     if (isStart || matchesAny(item, compile(r.patterns))) {
@@ -415,6 +503,7 @@ function handleRoute(path: string, replaced = false): void {
       // The person opened the tab, and there is no chat to go back to: the Reel stays.
       if (tab) return;
       if (target.onAdvance === 'redirect' && target.redirect) location.assign(target.redirect);
+      else if (alone && history.length < 2) location.replace((service?.surfaces[REELS_BLOCK] as RouteBlockSurface).redirect);
       else history.back();
     };
     open = { id, tab, leave };
@@ -463,8 +552,15 @@ export function start(config: EngineConfig): boolean {
     return true;
   }
 
+  const now = withoutName(location.pathname);
   const last = lastOnTab();
-  if (last) onReelsTab.add(last);
+  // Block Reels sent the person away from that Reel, and the person is on another page now: a friend can send it.
+  const block = service.surfaces[REELS_BLOCK];
+  if (last && last !== now && block && isEnabled(REELS_BLOCK, block)) forgetLastOnTab();
+  else if (last) onReelsTab.add(last);
+  // On Android the page can be faster than the engine, and then the tab has the address of a Reel already.
+  const loaded = loadedPage();
+  if (loaded !== now) lastPage = loaded;
   applyCss();
   handleRoute(location.pathname + location.search);
   send({ type: 'ready', bundleVersion: config.bundle.version, service: serviceName });
@@ -479,7 +575,8 @@ export function stop(): void {
   stopWatchingBoxes();
   passwordField = null;
   open = null;
-  lastItem = null;
+  lastPage = null;
+  steppedBackTo = null;
   onReelsTab.clear();
   cfg = null;
   service = null;
